@@ -1,30 +1,42 @@
 import React, { useState } from 'react';
 import { User, Lock, Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
-import { authenticateUser } from '../data/accountsDb';
+import { api } from '../services/api';
 
 export default function LoginView({ onLoginSuccess }) {
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('admin123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage('');
+    setIsSubmitting(true);
 
-    const result = authenticateUser(username, password);
+    const result = await api.login(username, password);
+    setIsSubmitting(false);
+
     if (result.success) {
+      if (rememberMe) {
+        localStorage.setItem('chmsu_current_session', JSON.stringify(result.user));
+      }
       onLoginSuccess(result.user);
     } else {
-      setErrorMessage(result.message);
+      setErrorMessage(result.message || 'Invalid institutional credentials.');
     }
   };
 
-  const handleSsoLogin = () => {
-    const result = authenticateUser('admin', 'admin123');
+  const handleSsoLogin = async () => {
+    setIsSubmitting(true);
+    const result = await api.login('records', 'admin123');
+    setIsSubmitting(false);
     if (result.success) {
+      localStorage.setItem('chmsu_current_session', JSON.stringify(result.user));
       onLoginSuccess(result.user);
+    } else {
+      setErrorMessage(result.message || 'SSO login failed.');
     }
   };
 
@@ -65,52 +77,6 @@ export default function LoginView({ onLoginSuccess }) {
           )}
 
           <form onSubmit={handleSubmit} className="login-v2-form">
-            {/* Quick Role Selection Presets */}
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '14px' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername('records');
-                  setPassword('admin123');
-                }}
-                style={{
-                  flex: 1,
-                  padding: '8px 10px',
-                  borderRadius: '6px',
-                  border: username === 'records' || username === 'admin' ? '1.5px solid #10b981' : '1px solid #334155',
-                  background: username === 'records' || username === 'admin' ? '#0f382c' : '#1e293b',
-                  color: '#ffffff',
-                  fontSize: '0.78rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  textAlign: 'center'
-                }}
-              >
-                🏛️ Records Office
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername('registrar');
-                  setPassword('registrar123');
-                }}
-                style={{
-                  flex: 1,
-                  padding: '8px 10px',
-                  borderRadius: '6px',
-                  border: username === 'registrar' ? '1.5px solid #10b981' : '1px solid #334155',
-                  background: username === 'registrar' ? '#0f382c' : '#1e293b',
-                  color: '#ffffff',
-                  fontSize: '0.78rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  textAlign: 'center'
-                }}
-              >
-                🎓 Registrar Office
-              </button>
-            </div>
-
             {/* Username / Institutional Email Field with Left Icon */}
             <div className="v2-input-group">
               <div className="v2-input-with-icon">

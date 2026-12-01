@@ -38,8 +38,10 @@ export default function SearchResultsView({
     const q = searchInput.toLowerCase();
     const matchesQuery = 
       doc.title.toLowerCase().includes(q) ||
+      (doc.referenceNo && doc.referenceNo.toLowerCase().includes(q)) ||
       (doc.description && doc.description.toLowerCase().includes(q)) ||
       (doc.department && doc.department.toLowerCase().includes(q)) ||
+      (doc.extractedText && doc.extractedText.toLowerCase().includes(q)) ||
       doc.category.toLowerCase().includes(q);
 
     if (!matchesQuery) return false;

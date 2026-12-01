@@ -15,22 +15,90 @@ import {
   Printer
 } from 'lucide-react';
 import DonutChart from './DonutChart';
-import { initialStats, distributionData, requestDistributionData } from '../data/mockData';
+
+const CATEGORY_COLORS = {
+  Policies: '#0e8345',
+  Reports: '#0284c7',
+  Manuals: '#8b5cf6',
+  Forms: '#f43f5e',
+  Plans: '#f59e0b',
+  Others: '#64748b'
+};
+
+function parseDocSizeMb(doc) {
+  if (doc.sizeBytes && doc.sizeBytes > 0) return doc.sizeBytes / (1024 * 1024);
+  const str = String(doc.size || '').trim().toUpperCase();
+  const num = parseFloat(str) || 0;
+  if (str.includes('GB')) return num * 1024;
+  if (str.includes('KB')) return num / 1024;
+  return num;
+}
+
+function isDueForDisposal(doc) {
+  const docYear = parseInt(doc.year, 10);
+  if (!docYear) return false;
+  const currentYear = new Date().getFullYear();
+  if (doc.retentionStatus === '5-Year Administrative') return docYear + 5 <= currentYear;
+  if (doc.retentionStatus === '10-Year Fiscal') return docYear + 10 <= currentYear;
+  return false;
+}
 
 export default function DashboardView({ 
   currentUser,
-  documents, 
+  documents = [], 
+  categories = [],
   studentRequests = [],
+  settings = {},
+  backups = [],
   onNavigate, 
   onSelectDocument 
 }) {
   const isRegistrar = currentUser?.role === 'Registrar';
 
-  // Registrar Metrics
+  // Live Registrar Metrics
   const pendingCount = studentRequests.filter((r) => r.status === 'Pending').length;
   const processingCount = studentRequests.filter((r) => r.status === 'Processing').length;
-  const readyCount = studentRequests.filter((r) => r.status === 'Ready for Release').length;
   const releasedCount = studentRequests.filter((r) => r.status === 'Released').length;
+
+  // Live Registrar Request Distribution
+  const reqTypeCounts = studentRequests.reduce((acc, r) => {
+    const label = r.documentType?.includes('TOR') ? 'TOR'
+      : r.documentType?.includes('Good Moral') ? 'Good Moral'
+      : r.documentType?.includes('Grades') ? 'Grades Cert.'
+      : 'Other Certs';
+    acc[label] = (acc[label] || 0) + 1;
+    return acc;
+  }, {});
+  const reqColors = ['#0e8345', '#0284c7', '#8b5cf6', '#f59e0b'];
+  const liveRequestDistribution = Object.entries(reqTypeCounts).map(([name, count], idx) => ({
+    name,
+    percentage: studentRequests.length ? Math.round((count / studentRequests.length) * 100) : 0,
+    color: reqColors[idx % reqColors.length]
+  }));
+
+  // Live Records Office Storage & Distribution
+  const totalMb = documents.reduce((sum, d) => sum + parseDocSizeMb(d), 0);
+  const quotaGb = Number(settings?.storage_quota_gb) || 50;
+  const quotaMb = quotaGb * 1024;
+  const storageUsedLabel = totalMb >= 1024 ? `${(totalMb / 1024).toFixed(2)} GB` : `${totalMb.toFixed(1)} MB`;
+  const rawStoragePercent = quotaMb > 0 ? Math.min(100, (totalMb / quotaMb) * 100) : 0;
+  const storagePercent = rawStoragePercent > 0 ? Math.max(0.5, rawStoragePercent) : 0;
+  const storagePercentDisplay = rawStoragePercent < 1 ? rawStoragePercent.toFixed(2) : rawStoragePercent.toFixed(1);
+
+  const catCounts = documents.reduce((acc, d) => {
+    const cat = d.category || 'Others';
+    acc[cat] = (acc[cat] || 0) + 1;
+    return acc;
+  }, {});
+  const fallbackPalette = ['#0e8345', '#0284c7', '#8b5cf6', '#f43f5e', '#f59e0b', '#64748b'];
+  const liveDocDistribution = Object.entries(catCounts).map(([name, count], idx) => ({
+    name,
+    percentage: documents.length ? Math.round((count / documents.length) * 100) : 0,
+    color: CATEGORY_COLORS[name] || fallbackPalette[idx % fallbackPalette.length]
+  }));
+
+  const latestBackup = backups[0];
+  const dueForDisposalCount = documents.filter(isDueForDisposal).length;
 
   const getStatusBadge = (status) => {
     switch (status) {
@@ -195,7 +263,7 @@ export default function DashboardView({
               <div className="card-header">
                 <h3 className="card-title">Requests by Document</h3>
               </div>
-              <DonutChart data={requestDistributionData} totalLabel="Requests" />
+              <DonutChart data={liveRequestDistribution} totalLabel={String(studentRequests.length)} subLabel="Requests" />
             </div>
 
             {/* Quick Action Box */}
@@ -236,21 +304,13 @@ export default function DashboardView({
      ========================================================================= */
   return (
     <div className="page-content">
-      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="page-header">
         <div>
           <h2 className="page-title">Records Storage & Archive Dashboard</h2>
           <p className="page-subtitle">
             Records Management Office • Repository storage health, document ingest, and university archives
           </p>
         </div>
-        <button 
-          className="btn-primary"
-          onClick={() => onNavigate('upload')}
-          style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-        >
-          <PlusCircle size={17} />
-          <span>Ingest New Document</span>
-        </button>
       </div>
 
       {/* 4 Records Office KPIs */}
@@ -270,7 +330,7 @@ export default function DashboardView({
             <Layers size={24} />
           </div>
           <div className="stat-info">
-            <div className="stat-value">{initialStats.categories}</div>
+            <div className="stat-value">{categories.length}</div>
             <div className="stat-label">Active Categories</div>
           </div>
         </div>
@@ -280,18 +340,22 @@ export default function DashboardView({
             <HardDrive size={24} />
           </div>
           <div className="stat-info">
-            <div className="stat-value">{initialStats.storageUsed}</div>
-            <div className="stat-label">Storage (Quota: {initialStats.storageQuota})</div>
+            <div className="stat-value">{storageUsedLabel}</div>
+            <div className="stat-label">Storage (Quota: {quotaGb} GB)</div>
           </div>
         </div>
 
         <div className="stat-card">
-          <div className="stat-icon-wrapper green">
+          <div className={`stat-icon-wrapper ${latestBackup ? 'green' : 'yellow'}`}>
             <ShieldCheck size={24} />
           </div>
           <div className="stat-info">
-            <div className="stat-value">Secured</div>
-            <div className="stat-label">System Backup Status</div>
+            <div className="stat-value" style={{ fontSize: latestBackup ? '1.35rem' : '1.15rem' }}>
+              {latestBackup ? 'Backed Up' : 'Pending Backup'}
+            </div>
+            <div className="stat-label">
+              {latestBackup ? `Last: ${latestBackup.date}` : `${dueForDisposalCount} due for disposal`}
+            </div>
           </div>
         </div>
       </div>
@@ -306,11 +370,11 @@ export default function DashboardView({
             </span>
           </div>
           <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#64748b' }}>
-            5.2 GB of 20.0 GB (26% Utilized)
+            {storageUsedLabel} of {quotaGb}.0 GB ({storagePercentDisplay}% Utilized)
           </span>
         </div>
         <div className="storage-meter-bar">
-          <div className="storage-meter-fill" style={{ width: '26%' }}></div>
+          <div className="storage-meter-fill" style={{ width: `${storagePercent}%` }}></div>
         </div>
       </div>
 
@@ -385,7 +449,7 @@ export default function DashboardView({
             <div className="card-header">
               <h3 className="card-title">Archive by Classification</h3>
             </div>
-            <DonutChart data={distributionData} totalLabel="Documents" />
+            <DonutChart data={liveDocDistribution} totalLabel={String(documents.length)} subLabel="Documents" />
           </div>
 
           {/* Quick Backup Snapshot */}
@@ -394,7 +458,9 @@ export default function DashboardView({
               Disaster Recovery & Snapshots
             </h4>
             <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '0 0 14px' }}>
-              Full database mirror and document snapshots are up to date.
+              {latestBackup
+                ? `Latest full SQLite backup: ${latestBackup.date} (${latestBackup.size}).`
+                : 'No server SQLite snapshot created yet. Create one in Backup & Storage.'}
             </p>
             <button 
               className="btn-outline"

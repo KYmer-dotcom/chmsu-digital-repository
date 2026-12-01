@@ -16,7 +16,9 @@ import {
   ShieldCheck,
   CheckSquare,
   FileCheck,
-  Building2
+  Building2,
+  Edit2,
+  Trash2
 } from 'lucide-react';
 
 export default function StudentRequestsView({ 
@@ -24,13 +26,17 @@ export default function StudentRequestsView({
   documents = [],
   onUpdateRequestStatus, 
   onAddRequest, 
+  onUpdateRequest,
+  onDeleteRequest,
   showToast 
 }) {
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingRequest, setEditingRequest] = useState(null);
   const [selectedRequestForSlip, setSelectedRequestForSlip] = useState(null);
   const [verifyingRequest, setVerifyingRequest] = useState(null);
+  const [selectedVerifyDocId, setSelectedVerifyDocId] = useState(null);
 
   // New Request Form State
   const [newStudentId, setNewStudentId] = useState('');
@@ -82,28 +88,68 @@ export default function StudentRequestsView({
     }
   };
 
-  const handleCreateRequest = (e) => {
+  const openCreateModal = () => {
+    setEditingRequest(null);
+    setNewStudentId('');
+    setNewStudentName('');
+    setNewProgram('BS Information Technology');
+    setNewYearLevel('4th Year');
+    setNewDocumentType('Official Transcript of Records (TOR)');
+    setNewPurpose('');
+    setNewContact('');
+    setNewPriority('Standard');
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (req) => {
+    setEditingRequest(req);
+    setNewStudentId(req.studentId);
+    setNewStudentName(req.studentName);
+    setNewProgram(req.program);
+    setNewYearLevel(req.yearLevel);
+    setNewDocumentType(req.documentType);
+    setNewPurpose(req.purpose);
+    setNewContact(req.contact || '');
+    setNewPriority(req.priority || 'Standard');
+    setIsModalOpen(true);
+  };
+
+  const handleCreateRequest = async (e) => {
     e.preventDefault();
     if (!newStudentId || !newStudentName || !newPurpose) {
       showToast('Please fill in all required fields.');
       return;
     }
 
+    if (editingRequest && onUpdateRequest) {
+      await onUpdateRequest(editingRequest.id, {
+        studentId: newStudentId,
+        studentName: newStudentName,
+        program: newProgram,
+        yearLevel: newYearLevel,
+        documentType: newDocumentType,
+        purpose: newPurpose,
+        priority: newPriority,
+        contact: newContact || 'N/A'
+      });
+      setIsModalOpen(false);
+      setEditingRequest(null);
+      showToast(`Request ${editingRequest.id} updated in database!`);
+      return;
+    }
+
     const newReq = {
-      id: `REQ-2026-${String(requests.length + 1).padStart(3, '0')}`,
       studentId: newStudentId,
       studentName: newStudentName,
       program: newProgram,
       yearLevel: newYearLevel,
       documentType: newDocumentType,
       purpose: newPurpose,
-      dateFiled: 'Today (Nov 14, 2026)',
-      status: 'Pending',
       priority: newPriority,
       contact: newContact || 'N/A'
     };
 
-    onAddRequest(newReq);
+    await onAddRequest(newReq);
     setIsModalOpen(false);
     showToast(`Request filed successfully for ${newStudentName}!`);
 
@@ -126,7 +172,7 @@ export default function StudentRequestsView({
         </div>
         <button 
           className="btn-primary"
-          onClick={() => setIsModalOpen(true)}
+          onClick={openCreateModal}
           style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 18px' }}
         >
           <PlusCircle size={18} />
@@ -235,6 +281,9 @@ export default function StudentRequestsView({
                         {req.verified && (
                           <span style={{ fontSize: '0.72rem', color: '#047857', display: 'inline-flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}>
                             <ShieldCheck size={12} color="#10b981" /> Verified
+                            {req.verifiedDocumentRef && (
+                              <span style={{ fontFamily: 'monospace', color: '#475569', marginLeft: '3px' }}>({req.verifiedDocumentRef})</span>
+                            )}
                           </span>
                         )}
                       </div>
@@ -253,7 +302,10 @@ export default function StudentRequestsView({
                             gap: '4px',
                             fontWeight: 600
                           }}
-                          onClick={() => setVerifyingRequest(req)}
+                          onClick={() => {
+                            setVerifyingRequest(req);
+                            setSelectedVerifyDocId(req.verifiedDocumentId || null);
+                          }}
                           title="Verify student records against repository archives"
                         >
                           <ShieldCheck size={14} color={req.verified ? '#16a34a' : '#0e8345'} />
@@ -303,6 +355,27 @@ export default function StudentRequestsView({
                         >
                           <Printer size={14} /> Slip
                         </button>
+                        <button
+                          className="btn-status-action"
+                          style={{ background: '#f8fafc', color: '#0284c7', border: '1px solid #cbd5e1', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                          onClick={() => openEditModal(req)}
+                          title="Edit Request Details"
+                        >
+                          <Edit2 size={13} />
+                        </button>
+                        {onDeleteRequest && (
+                          <button
+                            className="btn-status-action"
+                            style={{ background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                            onClick={async () => {
+                              await onDeleteRequest(req.id);
+                              showToast(`Deleted request ${req.id}.`);
+                            }}
+                            title="Delete Request"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -318,10 +391,10 @@ export default function StudentRequestsView({
         <div className="modal-backdrop">
           <div className="modal-card" style={{ maxWidth: '580px' }}>
             <div className="modal-header">
-              <h3 className="modal-title">Log Student Document Request</h3>
+              <h3 className="modal-title">{editingRequest ? `Edit Request (${editingRequest.id})` : 'Log Student Document Request'}</h3>
               <button 
                 className="modal-close-btn"
-                onClick={() => setIsModalOpen(false)}
+                onClick={() => { setIsModalOpen(false); setEditingRequest(null); }}
               >
                 <X size={18} />
               </button>
@@ -514,6 +587,9 @@ export default function StudentRequestsView({
                     </div>
                     <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
                       Cleared on: {selectedRequestForSlip.verifiedAt || 'Nov 14, 2026'} • Registrar Officer
+                      {selectedRequestForSlip.verifiedDocumentRef && (
+                        <span> • Ref: <strong style={{ fontFamily: 'monospace' }}>{selectedRequestForSlip.verifiedDocumentRef}</strong></span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -616,47 +692,60 @@ export default function StudentRequestsView({
                 </div>
               </div>
 
-              {/* Matched Archival Documents */}
+              {/* Matched Archival Documents (Select to Link) */}
               <div style={{ marginBottom: '16px' }}>
                 <h4 style={{ fontSize: '0.88rem', fontWeight: 700, color: '#0f172a', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Building2 size={15} color="#0e8345" /> Matched Institutional Records in Repository Archive
+                  <Building2 size={15} color="#0e8345" /> Select Archived Record to Link & Verify
                 </h4>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {documents.filter((d) => {
-                    const p = (verifyingRequest.program || '').toLowerCase();
-                    const dept = (d.department || '').toLowerCase();
-                    const title = (d.title || '').toLowerCase();
-                    if (p.includes('engineering') && (dept.includes('engineering') || title.includes('engineering'))) return true;
-                    if (p.includes('industrial') && (dept.includes('industrial') || title.includes('trades'))) return true;
-                    if ((p.includes('english') || p.includes('education')) && (dept.includes('education') || title.includes('teacher'))) return true;
-                    if ((p.includes('hospitality') || p.includes('accountancy')) && (dept.includes('business') || dept.includes('cbma'))) return true;
-                    if (dept.includes('registrar') || title.includes('transcript') || title.includes('handbook')) return true;
-                    return false;
-                  }).slice(0, 3).map((doc) => (
-                    <div 
-                      key={doc.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '10px 12px',
-                        background: '#ffffff',
-                        border: '1px solid #e2e8f0',
-                        borderRadius: '6px'
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <FileCheck size={18} color="#10b981" />
-                        <div>
-                          <div style={{ fontSize: '0.84rem', fontWeight: 600, color: '#1e293b' }}>{doc.title}</div>
-                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{doc.department} • {doc.category} ({doc.year})</div>
+                  {(() => {
+                    const matched = documents.filter((d) => {
+                      const p = (verifyingRequest.program || '').toLowerCase();
+                      const dept = (d.department || '').toLowerCase();
+                      const title = (d.title || '').toLowerCase();
+                      if (p.includes('engineering') && (dept.includes('engineering') || title.includes('engineering'))) return true;
+                      if (p.includes('industrial') && (dept.includes('industrial') || title.includes('trades'))) return true;
+                      if ((p.includes('english') || p.includes('education')) && (dept.includes('education') || title.includes('teacher'))) return true;
+                      if ((p.includes('hospitality') || p.includes('accountancy')) && (dept.includes('business') || dept.includes('cbma'))) return true;
+                      if (dept.includes('registrar') || title.includes('transcript') || title.includes('handbook')) return true;
+                      return false;
+                    });
+                    const candidates = (matched.length > 0 ? matched : documents).slice(0, 4);
+                    const activeDocId = selectedVerifyDocId || candidates[0]?.id || null;
+                    return candidates.map((doc) => {
+                      const isSelected = activeDocId === doc.id;
+                      const refNo = doc.referenceNo || `RMO-${doc.year || '2026'}-${String(doc.id).padStart(4, '0')}`;
+                      return (
+                        <div 
+                          key={doc.id}
+                          onClick={() => setSelectedVerifyDocId(doc.id)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            padding: '10px 12px',
+                            background: isSelected ? '#f0fdf4' : '#ffffff',
+                            border: isSelected ? '1.5px solid #10b981' : '1px solid #e2e8f0',
+                            borderRadius: '6px',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <FileCheck size={18} color={isSelected ? '#059669' : '#94a3b8'} />
+                            <div>
+                              <div style={{ fontSize: '0.84rem', fontWeight: 600, color: '#1e293b' }}>{doc.title}</div>
+                              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                                <span style={{ fontFamily: 'monospace' }}>{refNo}</span> • {doc.department} ({doc.year})
+                              </div>
+                            </div>
+                          </div>
+                          <span style={{ fontSize: '0.72rem', background: isSelected ? '#10b981' : '#f1f5f9', color: isSelected ? '#ffffff' : '#475569', padding: '3px 8px', borderRadius: '4px', fontWeight: 600 }}>
+                            {isSelected ? 'Selected' : 'Select'}
+                          </span>
                         </div>
-                      </div>
-                      <span style={{ fontSize: '0.72rem', background: '#ecfdf5', color: '#047857', padding: '3px 8px', borderRadius: '4px', fontWeight: 600 }}>
-                        Archived Record
-                      </span>
-                    </div>
-                  ))}
+                      );
+                    });
+                  })()}
                 </div>
               </div>
 
@@ -694,12 +783,29 @@ export default function StudentRequestsView({
                 type="button" 
                 className="btn-primary"
                 onClick={() => {
+                  const matched = documents.filter((d) => {
+                    const p = (verifyingRequest.program || '').toLowerCase();
+                    const dept = (d.department || '').toLowerCase();
+                    const title = (d.title || '').toLowerCase();
+                    if (p.includes('engineering') && (dept.includes('engineering') || title.includes('engineering'))) return true;
+                    if (p.includes('industrial') && (dept.includes('industrial') || title.includes('trades'))) return true;
+                    if ((p.includes('english') || p.includes('education')) && (dept.includes('education') || title.includes('teacher'))) return true;
+                    if ((p.includes('hospitality') || p.includes('accountancy')) && (dept.includes('business') || dept.includes('cbma'))) return true;
+                    if (dept.includes('registrar') || title.includes('transcript') || title.includes('handbook')) return true;
+                    return false;
+                  });
+                  const fallbackDoc = (matched.length > 0 ? matched : documents)[0];
+                  const linkedDoc = documents.find((d) => d.id === selectedVerifyDocId) || fallbackDoc;
+                  const linkedRef = linkedDoc ? (linkedDoc.referenceNo || `RMO-${linkedDoc.year || '2026'}-${String(linkedDoc.id).padStart(4, '0')}`) : null;
+                  const todayLabel = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
                   onUpdateRequestStatus(verifyingRequest.id, 'Ready for Release', {
                     verified: true,
-                    verifiedAt: 'Nov 14, 2026',
-                    verifiedBy: 'Office of the University Registrar'
+                    verifiedAt: todayLabel,
+                    verifiedBy: 'Office of the University Registrar',
+                    verifiedDocumentId: linkedDoc?.id || null,
+                    verifiedDocumentRef: linkedRef
                   });
-                  showToast(`Archival record verified! Request ${verifyingRequest.id} marked Ready for Release.`);
+                  showToast(`Verified against ${linkedRef || 'repository'}! Request ${verifyingRequest.id} marked Ready for Release.`);
                   setVerifyingRequest(null);
                 }}
                 style={{ display: 'flex', alignItems: 'center', gap: '6px' }}

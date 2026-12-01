@@ -9,7 +9,8 @@ import {
   Settings, 
   HelpCircle,
   LogOut,
-  ClipboardList
+  ClipboardList,
+  ShieldCheck
 } from 'lucide-react';
 
 export default function Sidebar({ 
@@ -37,6 +38,7 @@ export default function Sidebar({
     { id: 'upload', label: 'Upload Wizard', icon: Upload },
     { id: 'reports', label: 'Archive Reports', icon: BarChart3 },
     { id: 'backup', label: 'Backup & Storage', icon: Database },
+    { id: 'audit', label: 'Audit Trail', icon: ShieldCheck },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 

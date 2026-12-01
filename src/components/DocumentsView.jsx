@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   FileCode2, 
   Eye, 
@@ -14,26 +14,107 @@ import {
   Printer,
   X,
   ShieldCheck,
-  CheckCircle2
+  CheckCircle2,
+  Edit2,
+  Search,
+  ArrowUpDown,
+  Lock,
+  Unlock,
+  PauseCircle
 } from 'lucide-react';
 import { chmsuTalisayDepartments } from '../data/mockData';
 
+function getDeptShortCode(deptName, deptList) {
+  if (!deptName) return 'RMO';
+  const match = deptList.find((d) => d.name === deptName);
+  if (match?.code) return match.code;
+  const paren = deptName.match(/\(([^)]+)\)/);
+  if (paren) return paren[1];
+  return deptName.split(' ').filter(w => w.length > 2).map(w => w[0]).join('').slice(0, 4).toUpperCase() || 'RMO';
+}
+
 export default function DocumentsView({ 
   currentUser,
-  documents, 
+  documents = [], 
+  departments = [],
+  categories = [],
+  initialCategoryFilter = 'All',
   onNavigate, 
   onSelectDocument, 
+  onUpdateDocument,
   onDeleteDocument,
+  onToggleLock,
+  onToggleHold,
   showToast 
 }) {
   const isRegistrar = currentUser?.role === 'Registrar';
-  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState(initialCategoryFilter || 'All');
   const [selectedDepartment, setSelectedDepartment] = useState('All');
   const [selectedType, setSelectedType] = useState('All');
   const [selectedYear, setSelectedYear] = useState('All');
+  const [sortKey, setSortKey] = useState('id');
+  const [sortDir, setSortDir] = useState('desc');
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectedIds, setSelectedIds] = useState([]);
   const [activeMenuId, setActiveMenuId] = useState(null);
   const [isTransmittalOpen, setIsTransmittalOpen] = useState(false);
+  const [editingDoc, setEditingDoc] = useState(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editCategory, setEditCategory] = useState('Policies');
+  const [editDepartment, setEditDepartment] = useState('');
+  const [editType, setEditType] = useState('PDF');
+  const [editYear, setEditYear] = useState('2026');
+  const [editDescription, setEditDescription] = useState('');
+  const [editRetention, setEditRetention] = useState('5-Year Administrative');
+
+  useEffect(() => {
+    if (initialCategoryFilter) {
+      setSelectedCategory(initialCategoryFilter);
+      setCurrentPage(1);
+    }
+  }, [initialCategoryFilter]);
+
+  const deptList = departments.length > 0 ? departments : chmsuTalisayDepartments;
+  const availableYears = [...new Set(documents.map((d) => d.year).filter(Boolean))].sort().reverse();
+  const categoryOptions = categories.length > 0 ? categories.map(c => c.name) : ['Policies', 'Reports', 'Manuals', 'Forms', 'Plans', 'Others'];
+
+  const openEditDocModal = (doc) => {
+    setEditingDoc(doc);
+    setEditTitle(doc.title);
+    setEditCategory(doc.category);
+    setEditDepartment(doc.department || 'Records Management Office');
+    setEditType(doc.type || 'PDF');
+    setEditYear(doc.year || '2026');
+    setEditDescription(doc.description || '');
+    setEditRetention(doc.retentionStatus || '5-Year Administrative');
+    setActiveMenuId(null);
+  };
+
+  const handleSaveEditDoc = async (e) => {
+    e.preventDefault();
+    if (!editTitle.trim()) {
+      showToast('Document title is required.');
+      return;
+    }
+    if (onUpdateDocument && editingDoc) {
+      const res = await onUpdateDocument(editingDoc.id, {
+        title: editTitle.trim(),
+        category: editCategory,
+        department: editDepartment,
+        type: editType,
+        year: editYear,
+        description: editDescription.trim(),
+        retentionStatus: editRetention
+      });
+      if (res && res.ok === false) {
+        showToast(res.message || 'Could not update document.');
+      } else {
+        showToast(`Updated "${editTitle.trim()}" in SQLite database.`);
+      }
+    }
+    setEditingDoc(null);
+  };
 
   const getBadgeClass = (category) => {
     switch (category?.toLowerCase()) {
@@ -57,18 +138,63 @@ export default function DocumentsView({
     }
   };
 
-  // Filter documents
+  // Filter & Sort documents
   const filteredDocs = documents.filter((doc) => {
     if (selectedCategory !== 'All' && doc.category !== selectedCategory) return false;
     if (selectedDepartment !== 'All' && doc.department !== selectedDepartment) return false;
     if (selectedType !== 'All' && doc.type !== selectedType) return false;
     if (selectedYear !== 'All' && doc.year !== selectedYear) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      const hit =
+        doc.title.toLowerCase().includes(q) ||
+        (doc.referenceNo && doc.referenceNo.toLowerCase().includes(q)) ||
+        (doc.description && doc.description.toLowerCase().includes(q)) ||
+        (doc.uploadedBy && doc.uploadedBy.toLowerCase().includes(q)) ||
+        (doc.extractedText && doc.extractedText.toLowerCase().includes(q));
+      if (!hit) return false;
+    }
     return true;
   });
 
+  const sortedDocs = [...filteredDocs].sort((a, b) => {
+    const dir = sortDir === 'asc' ? 1 : -1;
+    if (sortKey === 'title') return a.title.localeCompare(b.title) * dir;
+    if (sortKey === 'size') return ((a.sizeBytes || 0) - (b.sizeBytes || 0)) * dir;
+    if (sortKey === 'date') return (new Date(a.dateUploaded) - new Date(b.dateUploaded)) * dir;
+    return (a.id - b.id) * dir;
+  });
+
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(sortedDocs.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedDocs = sortedDocs.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const toggleSort = (key) => {
+    if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else { setSortKey(key); setSortDir('asc'); }
+  };
+
+  const toggleSelectAll = () => {
+    const pageIds = pagedDocs.map((d) => d.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+    if (allSelected) setSelectedIds((prev) => prev.filter((id) => !pageIds.includes(id)));
+    else setSelectedIds((prev) => [...new Set([...prev, ...pageIds])]);
+  };
+
+  const toggleSelectOne = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
   const handleDownload = (e, doc) => {
     e.stopPropagation();
-    showToast(`Downloading "${doc.title}.pdf"...`);
+    if (doc.hasFile) {
+      window.open(`http://localhost:5000/api/documents/${doc.id}/file?download=1`, '_blank');
+      showToast(`Downloading "${doc.title}"...`);
+    } else {
+      onSelectDocument(doc);
+      showToast(`Opened official repository copy for "${doc.title}".`);
+    }
   };
 
   const handleShare = (e, doc) => {
@@ -79,6 +205,7 @@ export default function DocumentsView({
   };
 
   const handleResetFilters = () => {
+    setSearchQuery('');
     setSelectedCategory('All');
     setSelectedDepartment('All');
     setSelectedType('All');
@@ -86,10 +213,13 @@ export default function DocumentsView({
     setCurrentPage(1);
   };
 
-  const handleExportCSV = () => {
-    const headers = ["ID", "Title", "Category", "Department", "Type", "Date Uploaded", "Size", "Author", "Retention"];
-    const rows = filteredDocs.map(d => [
-      d.id,
+  const handleExportCSV = (onlySelected = false) => {
+    const source = onlySelected && selectedIds.length > 0
+      ? sortedDocs.filter((d) => selectedIds.includes(d.id))
+      : sortedDocs;
+    const headers = ["Ref No.", "Title", "Category", "Department", "Type", "Date Uploaded", "Size", "Author", "Retention"];
+    const rows = source.map(d => [
+      d.referenceNo || `RMO-${d.year || '2026'}-${String(d.id).padStart(4, '0')}`,
       `"${d.title.replace(/"/g, '""')}"`,
       d.category,
       `"${(d.department || 'Records Office').replace(/"/g, '""')}"`,
@@ -97,7 +227,7 @@ export default function DocumentsView({
       d.dateUploaded,
       d.size,
       `"${(d.uploadedBy || 'Archivist').replace(/"/g, '""')}"`,
-      d.category === 'Policies' ? 'Permanent Archival' : d.category === 'Plans' ? '10-Year Fiscal' : '5-Year Administrative'
+      d.retentionStatus || (d.category === 'Policies' ? 'Permanent Archival' : d.category === 'Plans' ? '10-Year Fiscal' : '5-Year Administrative')
     ]);
     const csvContent = "data:text/csv;charset=utf-8," + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
     const encodedUri = encodeURI(csvContent);
@@ -107,10 +237,11 @@ export default function DocumentsView({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    showToast(`Exported ${filteredDocs.length} records to CSV!`);
+    showToast(`Exported ${source.length} records to CSV!`);
   };
 
   const hasActiveFilters = 
+    searchQuery.trim() !== '' ||
     selectedCategory !== 'All' || 
     selectedDepartment !== 'All' || 
     selectedType !== 'All' || 
@@ -125,7 +256,19 @@ export default function DocumentsView({
 
       {/* Filters & Export Action Bar */}
       <div className="filters-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-        <div className="filter-selects">
+        <div className="filter-selects" style={{ flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', minWidth: '210px' }}>
+            <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+            <input
+              type="text"
+              className="form-input"
+              style={{ paddingLeft: '30px', width: '100%', height: '38px' }}
+              placeholder="Search title, ref no., archivist..."
+              value={searchQuery}
+              onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+            />
+          </div>
+
           <select 
             className="filter-select"
             value={selectedCategory}
@@ -135,12 +278,9 @@ export default function DocumentsView({
             }}
           >
             <option value="All">All Categories</option>
-            <option value="Policies">Policies</option>
-            <option value="Reports">Reports</option>
-            <option value="Manuals">Manuals</option>
-            <option value="Forms">Forms</option>
-            <option value="Plans">Plans</option>
-            <option value="Others">Others</option>
+            {categoryOptions.map(c => (
+              <option key={c} value={c}>{c}</option>
+            ))}
           </select>
 
           {/* Department / Office Filter */}
@@ -151,21 +291,21 @@ export default function DocumentsView({
               setSelectedDepartment(e.target.value);
               setCurrentPage(1);
             }}
-            style={{ minWidth: '220px' }}
+            style={{ minWidth: '200px' }}
           >
             <option value="All">All Departments / Offices</option>
             <optgroup label="Academic Colleges (Talisay)">
-              {chmsuTalisayDepartments
+              {deptList
                 .filter(d => d.type === 'Academic')
                 .map(d => (
-                  <option key={d.id} value={d.name}>{d.name}</option>
+                  <option key={d.code || d.id} value={d.name}>{d.name}</option>
                 ))}
             </optgroup>
             <optgroup label="Administrative Offices">
-              {chmsuTalisayDepartments
+              {deptList
                 .filter(d => d.type === 'Administrative')
                 .map(d => (
-                  <option key={d.id} value={d.name}>{d.name}</option>
+                  <option key={d.code || d.id} value={d.name}>{d.name}</option>
                 ))}
             </optgroup>
           </select>
@@ -178,7 +318,7 @@ export default function DocumentsView({
               setCurrentPage(1);
             }}
           >
-            <option value="All">All Document Types</option>
+            <option value="All">All Types</option>
             <option value="PDF">PDF</option>
             <option value="DOCX">DOCX</option>
             <option value="XLSX">XLSX</option>
@@ -193,10 +333,9 @@ export default function DocumentsView({
             }}
           >
             <option value="All">All Years</option>
-            <option value="2026">2026</option>
-            <option value="2025">2025</option>
-            <option value="2024">2024</option>
-            <option value="2023">2023</option>
+            {availableYears.map((yr) => (
+              <option key={yr} value={yr}>{yr}</option>
+            ))}
           </select>
 
           {hasActiveFilters && (
@@ -224,6 +363,17 @@ export default function DocumentsView({
 
         {/* Archival Export & Transmittal Sheet Actions */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {selectedIds.length > 0 && (
+            <button
+              className="btn-outline"
+              onClick={() => handleExportCSV(true)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', height: '38px', fontSize: '0.82rem', padding: '0 12px', borderColor: '#0e8345', color: '#0e8345' }}
+              title="Export selected records to CSV"
+            >
+              <Download size={14} />
+              <span>Export Selected ({selectedIds.length})</span>
+            </button>
+          )}
           <button
             className="btn-outline"
             onClick={() => setIsTransmittalOpen(true)}
@@ -235,7 +385,7 @@ export default function DocumentsView({
           </button>
           <button
             className="btn-outline"
-            onClick={handleExportCSV}
+            onClick={() => handleExportCSV(false)}
             style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', height: '38px', fontSize: '0.82rem', padding: '0 12px' }}
             title="Export filtered records to CSV"
           >
@@ -251,18 +401,53 @@ export default function DocumentsView({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Title</th>
+                <th style={{ width: '36px', textAlign: 'center' }}>
+                  <input
+                    type="checkbox"
+                    checked={pagedDocs.length > 0 && pagedDocs.every((d) => selectedIds.includes(d.id))}
+                    onChange={toggleSelectAll}
+                    aria-label="Select all on page"
+                  />
+                </th>
+                <th>Ref No.</th>
+                <th onClick={() => toggleSort('title')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    Title <ArrowUpDown size={13} color="#94a3b8" />
+                  </span>
+                </th>
                 <th>Category</th>
-                <th>Originating Department</th>
-                <th>Type</th>
-                <th>Date Uploaded</th>
-                <th>Size</th>
+                <th>Dept</th>
+                <th>NAP Retention</th>
+                <th onClick={() => toggleSort('date')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    Date <ArrowUpDown size={13} color="#94a3b8" />
+                  </span>
+                </th>
+                <th onClick={() => toggleSort('size')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    Size <ArrowUpDown size={13} color="#94a3b8" />
+                  </span>
+                </th>
                 <th style={{ textAlign: 'center' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {filteredDocs.map((doc) => (
+              {pagedDocs.map((doc) => {
+                const deptCode = getDeptShortCode(doc.department, deptList);
+                const retention = doc.retentionStatus || '5-Year Administrative';
+                return (
                 <tr key={doc.id}>
+                  <td style={{ textAlign: 'center' }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(doc.id)}
+                      onChange={() => toggleSelectOne(doc.id)}
+                      aria-label={`Select ${doc.title}`}
+                    />
+                  </td>
+                  <td style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: '#475569', whiteSpace: 'nowrap' }}>
+                    {doc.referenceNo || `RMO-${doc.year || '2026'}-${String(doc.id).padStart(4, '0')}`}
+                  </td>
                   <td>
                     <div 
                       className="doc-title-cell" 
@@ -279,6 +464,16 @@ export default function DocumentsView({
                         <FileCode2 size={16} />
                       </span>
                       <span>{doc.title}</span>
+                      {doc.isLocked && (
+                        <span title="Locked Official Record" style={{ display: 'inline-flex', color: '#1d4ed8', marginLeft: '4px' }}>
+                          <Lock size={13} />
+                        </span>
+                      )}
+                      {doc.onHold && (
+                        <span title={`Retention Hold: ${doc.holdReason || 'Audit'}`} style={{ display: 'inline-flex', color: '#b45309', marginLeft: '4px' }}>
+                          <PauseCircle size={13} />
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td>
@@ -289,35 +484,39 @@ export default function DocumentsView({
                   <td>
                     <span 
                       className="dept-pill"
-                      title={`Filter by ${doc.department || 'Records Office'}`}
+                      title={doc.department || 'Records Management Office'}
                       onClick={() => setSelectedDepartment(doc.department || 'All')}
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '6px',
-                        fontSize: '0.78rem',
-                        padding: '4px 9px',
+                        gap: '5px',
+                        fontSize: '0.76rem',
+                        padding: '4px 8px',
                         borderRadius: '6px',
                         background: '#f1f5f9',
                         color: '#1e293b',
-                        fontWeight: 500,
+                        fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #e2e8f0',
-                        maxWidth: '220px',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis'
+                        whiteSpace: 'nowrap'
                       }}
                     >
-                      <Building2 size={13} color="#0e8345" style={{ flexShrink: 0 }} />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {doc.department || 'Records Office'}
-                      </span>
+                      <Building2 size={12} color="#0e8345" style={{ flexShrink: 0 }} />
+                      <span>{deptCode}</span>
                     </span>
                   </td>
-                  <td style={{ color: '#64748b' }}>{doc.type}</td>
-                  <td style={{ color: '#64748b' }}>{doc.dateUploaded}</td>
-                  <td style={{ color: '#64748b' }}>{doc.size}</td>
+                  <td>
+                    <span className="badge" style={{
+                      fontSize: '0.72rem',
+                      whiteSpace: 'nowrap',
+                      background: retention === 'Permanent Archival' ? '#ecfdf5' : retention === '10-Year Fiscal' ? '#fef3c7' : '#f1f5f9',
+                      color: retention === 'Permanent Archival' ? '#047857' : retention === '10-Year Fiscal' ? '#92400e' : '#334155'
+                    }}>
+                      {retention}
+                    </span>
+                  </td>
+                  <td style={{ color: '#64748b', whiteSpace: 'nowrap' }}>{doc.dateUploaded}</td>
+                  <td style={{ color: '#64748b', whiteSpace: 'nowrap' }}>{doc.size}</td>
                   <td>
                     <div className="table-actions" style={{ justifyContent: 'center', position: 'relative' }}>
                       <button 
@@ -373,43 +572,130 @@ export default function DocumentsView({
                             >
                               <Share2 size={14} /> Share Link
                             </button>
-                            <button
-                              onClick={() => {
-                                onDeleteDocument(doc.id);
-                                setActiveMenuId(null);
-                                showToast(`Deleted "${doc.title}"`);
-                              }}
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '8px',
-                                width: '100%',
-                                padding: '8px 10px',
-                                border: 'none',
-                                background: 'transparent',
-                                fontSize: '0.8rem',
-                                color: '#ef4444',
-                                cursor: 'pointer',
-                                borderRadius: '4px'
-                              }}
-                            >
-                              <Trash2 size={14} /> Delete
-                            </button>
+                            {!isRegistrar && (
+                              <>
+                                <button
+                                  onClick={() => openEditDocModal(doc)}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                    width: '100%',
+                                    padding: '8px 10px',
+                                    border: 'none',
+                                    background: 'transparent',
+                                    fontSize: '0.8rem',
+                                    color: doc.isLocked ? '#94a3b8' : '#0e8345',
+                                    cursor: 'pointer',
+                                    borderRadius: '4px'
+                                  }}
+                                >
+                                  <Edit2 size={14} /> Edit Record
+                                </button>
+                                {onToggleLock && (
+                                  <button
+                                    onClick={async () => {
+                                      await onToggleLock(doc.id, !doc.isLocked);
+                                      setActiveMenuId(null);
+                                      showToast(doc.isLocked ? 'Record unlocked.' : 'Record locked as official archive.');
+                                    }}
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '8px',
+                                      width: '100%',
+                                      padding: '8px 10px',
+                                      border: 'none',
+                                      background: 'transparent',
+                                      fontSize: '0.8rem',
+                                      color: '#1d4ed8',
+                                      cursor: 'pointer',
+                                      borderRadius: '4px'
+                                    }}
+                                  >
+                                    {doc.isLocked ? <Unlock size={14} /> : <Lock size={14} />}
+                                    {doc.isLocked ? 'Unlock Record' : 'Lock Record'}
+                                  </button>
+                                )}
+                                {onToggleHold && (
+                                  <button
+                                    onClick={async () => {
+                                      setActiveMenuId(null);
+                                      if (doc.onHold) {
+                                        await onToggleHold(doc.id, false, '');
+                                        showToast('Retention hold released.');
+                                      } else {
+                                        const reason = window.prompt('Reason for Retention Hold:', 'AACCUP Accreditation');
+                                        if (reason !== null) {
+                                          await onToggleHold(doc.id, true, reason.trim() || 'Institutional Audit');
+                                          showToast('Retention hold placed.');
+                                        }
+                                      }
+                                    }}
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '8px',
+                                      width: '100%',
+                                      padding: '8px 10px',
+                                      border: 'none',
+                                      background: 'transparent',
+                                      fontSize: '0.8rem',
+                                      color: '#b45309',
+                                      cursor: 'pointer',
+                                      borderRadius: '4px'
+                                    }}
+                                  >
+                                    <PauseCircle size={14} />
+                                    {doc.onHold ? 'Release Hold' : 'Place Hold'}
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            {!isRegistrar && (
+                              <button
+                                onClick={async () => {
+                                  const res = await onDeleteDocument(doc.id);
+                                  setActiveMenuId(null);
+                                  if (res && res.ok === false) {
+                                    showToast(res.message || 'Cannot delete this record.');
+                                  } else {
+                                    showToast(`Deleted "${doc.title}"`);
+                                  }
+                                }}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '8px',
+                                  width: '100%',
+                                  padding: '8px 10px',
+                                  border: 'none',
+                                  background: 'transparent',
+                                  fontSize: '0.8rem',
+                                  color: '#ef4444',
+                                  cursor: 'pointer',
+                                  borderRadius: '4px'
+                                }}
+                              >
+                                <Trash2 size={14} /> Delete
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
 
-        {/* Pagination Bar */}
+        {/* Real Pagination Bar */}
         <div className="pagination-container" style={{ padding: '16px 20px' }}>
           <div style={{ fontSize: '0.85rem', color: '#64748b' }}>
-            Showing {filteredDocs.length} {filteredDocs.length === 1 ? 'record' : 'records'} 
+            Showing {sortedDocs.length === 0 ? 0 : (safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, sortedDocs.length)} of {sortedDocs.length} {sortedDocs.length === 1 ? 'record' : 'records'}
             {selectedDepartment !== 'All' && (
               <span style={{ marginLeft: '6px', color: '#0e8345', fontWeight: 600 }}>
                 • {selectedDepartment}
@@ -420,51 +706,24 @@ export default function DocumentsView({
           <div className="pagination-controls">
             <button 
               className="page-btn" 
-              onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
-              disabled={currentPage === 1}
+              onClick={() => setCurrentPage(Math.max(1, safePage - 1))}
+              disabled={safePage === 1}
             >
               <ChevronLeft size={16} />
             </button>
-            <button 
-              className={`page-btn ${currentPage === 1 ? 'active' : ''}`}
-              onClick={() => setCurrentPage(1)}
-            >
-              1
-            </button>
-            <button 
-              className={`page-btn ${currentPage === 2 ? 'active' : ''}`}
-              onClick={() => setCurrentPage(2)}
-            >
-              2
-            </button>
-            <button 
-              className={`page-btn ${currentPage === 3 ? 'active' : ''}`}
-              onClick={() => setCurrentPage(3)}
-            >
-              3
-            </button>
-            <button 
-              className={`page-btn ${currentPage === 4 ? 'active' : ''}`}
-              onClick={() => setCurrentPage(4)}
-            >
-              4
-            </button>
-            <button 
-              className={`page-btn ${currentPage === 5 ? 'active' : ''}`}
-              onClick={() => setCurrentPage(5)}
-            >
-              5
-            </button>
-            <span className="page-ellipsis">...</span>
-            <button 
-              className={`page-btn ${currentPage === 501 ? 'active' : ''}`}
-              onClick={() => setCurrentPage(501)}
-            >
-              501
-            </button>
+            {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+              <button
+                key={pageNum}
+                className={`page-btn ${safePage === pageNum ? 'active' : ''}`}
+                onClick={() => setCurrentPage(pageNum)}
+              >
+                {pageNum}
+              </button>
+            ))}
             <button 
               className="page-btn"
-              onClick={() => setCurrentPage(Math.min(501, currentPage + 1))}
+              onClick={() => setCurrentPage(Math.min(totalPages, safePage + 1))}
+              disabled={safePage === totalPages}
             >
               <ChevronRight size={16} />
             </button>
@@ -657,6 +916,92 @@ export default function DocumentsView({
                 <Printer size={15} /> Print Transmittal Sheet
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Document Modal */}
+      {editingDoc && (
+        <div className="modal-backdrop" onClick={() => setEditingDoc(null)}>
+          <div className="modal-card" style={{ maxWidth: '580px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Edit Repository Record #{editingDoc.id}</h3>
+              <button className="action-icon-btn" onClick={() => setEditingDoc(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditDoc}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label className="form-label">Document Title *</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    required
+                  />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div className="form-group">
+                    <label className="form-label">Category</label>
+                    <select className="form-select" value={editCategory} onChange={(e) => setEditCategory(e.target.value)}>
+                      {(categories.length > 0 ? categories.map(c => c.name) : ['Policies', 'Reports', 'Manuals', 'Forms', 'Plans', 'Others']).map(cat => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Document Type</label>
+                    <select className="form-select" value={editType} onChange={(e) => setEditType(e.target.value)}>
+                      <option value="PDF">PDF</option>
+                      <option value="DOCX">DOCX</option>
+                      <option value="XLSX">XLSX</option>
+                    </select>
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 0.6fr', gap: '12px' }}>
+                  <div className="form-group">
+                    <label className="form-label">Originating Department</label>
+                    <select className="form-select" value={editDepartment} onChange={(e) => setEditDepartment(e.target.value)}>
+                      {deptList.map((d) => (
+                        <option key={d.code} value={d.name}>{d.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Year</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      value={editYear}
+                      onChange={(e) => setEditYear(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">NAP Retention Status</label>
+                  <select className="form-select" value={editRetention} onChange={(e) => setEditRetention(e.target.value)}>
+                    <option value="Permanent Archival">Permanent Archival</option>
+                    <option value="10-Year Fiscal">10-Year Fiscal</option>
+                    <option value="5-Year Administrative">5-Year Administrative</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Description & Scope</label>
+                  <textarea
+                    className="form-textarea"
+                    rows={3}
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn-outline" onClick={() => setEditingDoc(null)}>Cancel</button>
+                <button type="submit" className="btn-primary">Save Changes</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
 import { Menu, Search, Bell, LogOut, ChevronDown, ArrowLeftRight, Database } from 'lucide-react';
 
-export default function Header({ 
-  toggleSidebar, 
-  onSearch, 
-  searchQuery, 
+export default function Header({
+  toggleSidebar,
+  onSearch,
+  searchQuery,
   setSearchQuery,
   onLogout,
   onSwitchOffice,
   currentUser,
-  isDbConnected
+  auditLogs = [],
+  onNavigate
 }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -28,8 +29,8 @@ export default function Header({
     <header className="top-header">
       {/* Left: Sidebar Toggle & Search */}
       <div className="header-left">
-        <button 
-          className="toggle-btn" 
+        <button
+          className="toggle-btn"
           onClick={toggleSidebar}
           aria-label="Toggle Sidebar"
           title="Toggle Navigation"
@@ -43,8 +44,8 @@ export default function Header({
             type="text"
             className="search-input"
             placeholder={
-              isRegistrar 
-                ? "Search student ID, name, or document..." 
+              isRegistrar
+                ? "Search student ID, name, or document..."
                 : "Search documents, colleges (e.g. COE, CIT), or offices..."
             }
             value={searchQuery}
@@ -54,32 +55,12 @@ export default function Header({
         </div>
       </div>
 
-      {/* Right: Notifications, Database Status & Office Account */}
+      {/* Right: Notifications & Office Account */}
       <div className="header-right" style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-        {/* Live Database Connection Badge */}
-        <div 
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            fontSize: '0.74rem',
-            padding: '4px 10px',
-            borderRadius: '20px',
-            background: isDbConnected ? '#ecfdf5' : '#f8fafc',
-            border: isDbConnected ? '1px solid #a7f3d0' : '1px solid #e2e8f0',
-            color: isDbConnected ? '#065f46' : '#64748b',
-            fontWeight: 600
-          }}
-          title={isDbConnected ? 'Connected to local SQLite database (server/chmsu_repository.sqlite)' : 'Operating in Cached Offline Mode'}
-        >
-          <Database size={13} color={isDbConnected ? '#10b981' : '#94a3b8'} />
-          <span>{isDbConnected ? 'SQLite Connected' : 'Local Cache'}</span>
-        </div>
-
         {/* Notifications */}
         <div style={{ position: 'relative' }}>
-          <button 
-            className="bell-btn-modern" 
+          <button
+            className="bell-btn-modern"
             onClick={() => setShowNotifications(!showNotifications)}
             aria-label="Notifications"
             title="Notifications"
@@ -91,19 +72,25 @@ export default function Header({
           {showNotifications && (
             <div className="header-dropdown-card notifications-menu">
               <div className="dropdown-menu-header">
-                <h4>Notifications</h4>
-                <span className="notification-count-tag">Recent</span>
+                <h4>Recent Activity</h4>
+                {!isRegistrar && onNavigate && (
+                  <button
+                    type="button"
+                    onClick={() => { onNavigate('audit'); setShowNotifications(false); }}
+                    style={{ background: 'none', border: 'none', color: '#0e8345', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' }}
+                  >
+                    View all
+                  </button>
+                )}
               </div>
               <div className="notifications-list">
-                <div className="notification-item">
-                  <strong>{isRegistrar ? 'Student Request:' : 'Storage Ingest:'}</strong> 
-                  {isRegistrar 
-                    ? ' New request filed for TOR.' 
-                    : ' Annual Report 2024 archived.'}
-                </div>
-                <div className="notification-item">
-                  <strong>System Status:</strong> Repository storage is healthy.
-                </div>
+                {auditLogs.length === 0 ? (
+                  <div className="notification-item">No recent activity logged.</div>
+                ) : auditLogs.slice(0, 5).map((log) => (
+                  <div key={log.id} className="notification-item">
+                    <strong>{log.action}:</strong> {log.details}
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -111,8 +98,8 @@ export default function Header({
 
         {/* Office Account Profile (Just Office Name) */}
         <div style={{ position: 'relative' }}>
-          <div 
-            className="user-profile-pill" 
+          <div
+            className="user-profile-pill"
             onClick={() => setShowUserMenu(!showUserMenu)}
             title="Office Account Menu"
           >
@@ -124,8 +111,8 @@ export default function Header({
           {showUserMenu && (
             <div className="header-dropdown-card user-menu-dropdown">
               <div className="user-menu-info-header">
-                <div className="user-menu-full-name">{officeName}</div>
-                <div className="user-menu-email">{isRegistrar ? 'registrar@chmsu.edu.ph' : 'records@chmsu.edu.ph'}</div>
+                <div className="user-menu-full-name">{currentUser?.name || officeName}</div>
+                <div className="user-menu-email">{currentUser?.email || (isRegistrar ? 'registrar@chmsu.edu.ph' : 'records@chmsu.edu.ph')}</div>
               </div>
               <div className="user-menu-divider" />
               {onSwitchOffice && (
@@ -142,11 +129,11 @@ export default function Header({
                   <span>Switch to {isRegistrar ? 'Records Office' : 'Registrar Office'}</span>
                 </button>
               )}
-              <button 
+              <button
                 onClick={onLogout}
                 className="user-menu-action-btn logout-danger"
               >
-                <LogOut size={15} /> 
+                <LogOut size={15} />
                 <span>Sign Out</span>
               </button>
             </div>

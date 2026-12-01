@@ -1,13 +1,13 @@
 // API Client Service connecting React frontend to Express + SQLite backend
-// Provides real-time synchronization with automatic fallback for static deployments
+// Full CRUD operations backed by SQLite database
 
-const API_BASE = 'http://localhost:5000/api';
+export const API_BASE = 'http://localhost:5000/api';
 
 export const api = {
-  // Check if Express + SQLite backend is alive
+  // Health Check
   async checkHealth() {
     try {
-      const res = await fetch(`${API_BASE}/status`, { signal: AbortSignal.timeout(1500) });
+      const res = await fetch(`${API_BASE}/status`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) {
         const data = await res.json();
         return { isConnected: true, data };
@@ -18,51 +18,197 @@ export const api = {
     return { isConnected: false, data: null };
   },
 
-  // Documents
+  // Authentication
+  async login(username, password) {
+    try {
+      const res = await fetch(`${API_BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Unable to reach authentication server.' };
+    }
+  },
+
+  async changePassword(username, currentPassword, newPassword) {
+    try {
+      const res = await fetch(`${API_BASE}/auth/change-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, currentPassword, newPassword })
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Unable to update password.' };
+    }
+  },
+
+  // Departments
+  async getDepartments() {
+    try {
+      const res = await fetch(`${API_BASE}/departments`, { signal: AbortSignal.timeout(2000) });
+      if (res.ok) return await res.json();
+    } catch (e) {
+      console.warn('API getDepartments failed.');
+    }
+    return null;
+  },
+
+  // Documents CRUD (supports FormData for real file upload OR JSON)
   async getDocuments() {
     try {
       const res = await fetch(`${API_BASE}/documents`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return await res.json();
     } catch (e) {
-      console.warn('API fetch failed, falling back to cached documents.');
+      console.warn('API getDocuments failed.');
     }
     return null;
   },
 
-  async createDocument(docData) {
+  async createDocument(docData, file = null) {
     try {
-      const res = await fetch(`${API_BASE}/documents`, {
-        method: 'POST',
+      let res;
+      if (file) {
+        const formData = new FormData();
+        Object.entries(docData).forEach(([k, v]) => {
+          if (v !== undefined && v !== null) formData.append(k, String(v));
+        });
+        formData.append('file', file);
+        res = await fetch(`${API_BASE}/documents`, {
+          method: 'POST',
+          body: formData
+        });
+      } else {
+        res = await fetch(`${API_BASE}/documents`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(docData)
+        });
+      }
+      const data = await res.json();
+      if (res.ok) return data.document;
+      throw new Error(data.message || 'Upload failed.');
+    } catch (e) {
+      console.warn('API createDocument failed:', e);
+      return null;
+    }
+  },
+
+  async updateDocument(id, docData) {
+    try {
+      const res = await fetch(`${API_BASE}/documents/${id}`, {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(docData)
       });
-      if (res.ok) {
-        const data = await res.json();
-        return data.document;
-      }
+      const data = await res.json();
+      if (res.ok) return { ok: true, document: data.document };
+      return { ok: false, message: data.message };
     } catch (e) {
-      console.warn('API createDocument failed, using local fallback.');
+      console.warn('API updateDocument failed.');
+      return { ok: false, message: 'Unable to update document.' };
     }
-    return null;
   },
 
   async deleteDocument(id) {
     try {
       const res = await fetch(`${API_BASE}/documents/${id}`, { method: 'DELETE' });
-      return res.ok;
+      const data = await res.json();
+      return { ok: res.ok, message: data.message };
     } catch (e) {
-      console.warn('API deleteDocument failed, using local fallback.');
+      console.warn('API deleteDocument failed.');
+      return { ok: false, message: 'Unable to delete document.' };
     }
-    return false;
   },
 
-  // Student Requests
+  async verifyDocumentIntegrity(id) {
+    try {
+      const res = await fetch(`${API_BASE}/documents/${id}/verify-integrity`);
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Unable to verify file integrity.' };
+    }
+  },
+
+  async setDocumentLock(id, isLocked) {
+    try {
+      const res = await fetch(`${API_BASE}/documents/${id}/lock`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isLocked })
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Unable to update record lock.' };
+    }
+  },
+
+  async setDocumentHold(id, onHold, holdReason = '') {
+    try {
+      const res = await fetch(`${API_BASE}/documents/${id}/hold`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ onHold, holdReason })
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Unable to update retention hold.' };
+    }
+  },
+
+  async createBatchDocuments(files, sharedMeta, titles = []) {
+    try {
+      const formData = new FormData();
+      Object.entries(sharedMeta).forEach(([k, v]) => {
+        if (v !== undefined && v !== null) formData.append(k, String(v));
+      });
+      formData.append('titles', JSON.stringify(titles));
+      files.forEach((f) => formData.append('files', f));
+      const res = await fetch(`${API_BASE}/documents/batch`, {
+        method: 'POST',
+        body: formData
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Batch upload failed.' };
+    }
+  },
+
+  async getDocumentVersions(id) {
+    try {
+      const res = await fetch(`${API_BASE}/documents/${id}/versions`);
+      if (res.ok) return await res.json();
+    } catch (e) {
+      console.warn('API getDocumentVersions failed.');
+    }
+    return [];
+  },
+
+  async uploadDocumentVersion(id, file, notes, uploadedBy) {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      if (notes) formData.append('notes', notes);
+      if (uploadedBy) formData.append('uploadedBy', uploadedBy);
+      const res = await fetch(`${API_BASE}/documents/${id}/versions`, {
+        method: 'POST',
+        body: formData
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Version upload failed.' };
+    }
+  },
+
+  // Student Requests CRUD
   async getStudentRequests() {
     try {
       const res = await fetch(`${API_BASE}/requests`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return await res.json();
     } catch (e) {
-      console.warn('API fetch requests failed, falling back to cache.');
+      console.warn('API getStudentRequests failed.');
     }
     return null;
   },
@@ -79,7 +225,24 @@ export const api = {
         return data.request;
       }
     } catch (e) {
-      console.warn('API createStudentRequest failed, using local fallback.');
+      console.warn('API createStudentRequest failed.');
+    }
+    return null;
+  },
+
+  async updateStudentRequest(id, reqData) {
+    try {
+      const res = await fetch(`${API_BASE}/requests/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reqData)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return data.request;
+      }
+    } catch (e) {
+      console.warn('API updateStudentRequest failed.');
     }
     return null;
   },
@@ -93,18 +256,184 @@ export const api = {
       });
       return res.ok;
     } catch (e) {
-      console.warn('API updateRequestStatus failed, using local fallback.');
+      console.warn('API updateRequestStatus failed.');
     }
     return false;
   },
 
-  // Categories
+  async deleteStudentRequest(id) {
+    try {
+      const res = await fetch(`${API_BASE}/requests/${id}`, { method: 'DELETE' });
+      return res.ok;
+    } catch (e) {
+      console.warn('API deleteStudentRequest failed.');
+    }
+    return false;
+  },
+
+  // Categories CRUD
   async getCategories() {
     try {
       const res = await fetch(`${API_BASE}/categories`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return await res.json();
     } catch (e) {
-      console.warn('API fetch categories failed, falling back to cache.');
+      console.warn('API getCategories failed.');
+    }
+    return null;
+  },
+
+  async createCategory(catData) {
+    try {
+      const res = await fetch(`${API_BASE}/categories`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(catData)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return data.category;
+      }
+    } catch (e) {
+      console.warn('API createCategory failed.');
+    }
+    return null;
+  },
+
+  async updateCategory(id, catData) {
+    try {
+      const res = await fetch(`${API_BASE}/categories/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(catData)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return data.category;
+      }
+    } catch (e) {
+      console.warn('API updateCategory failed.');
+    }
+    return null;
+  },
+
+  async deleteCategory(id) {
+    try {
+      const res = await fetch(`${API_BASE}/categories/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      return { ok: res.ok, message: data.message };
+    } catch (e) {
+      console.warn('API deleteCategory failed.');
+      return { ok: false, message: 'Failed to delete category.' };
+    }
+  },
+
+  // Accounts / User Management CRUD
+  async getAccounts() {
+    try {
+      const res = await fetch(`${API_BASE}/accounts`, { signal: AbortSignal.timeout(2000) });
+      if (res.ok) return await res.json();
+    } catch (e) {
+      console.warn('API getAccounts failed.');
+    }
+    return null;
+  },
+
+  async createAccount(accountData) {
+    try {
+      const res = await fetch(`${API_BASE}/accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(accountData)
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Unable to create account.' };
+    }
+  },
+
+  async updateAccount(id, accountData) {
+    try {
+      const res = await fetch(`${API_BASE}/accounts/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(accountData)
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Unable to update account.' };
+    }
+  },
+
+  async deleteAccount(id) {
+    try {
+      const res = await fetch(`${API_BASE}/accounts/${id}`, { method: 'DELETE' });
+      return res.ok;
+    } catch (e) {
+      console.warn('API deleteAccount failed.');
+    }
+    return false;
+  },
+
+  // Settings
+  async getSettings() {
+    try {
+      const res = await fetch(`${API_BASE}/settings`, { signal: AbortSignal.timeout(2000) });
+      if (res.ok) return await res.json();
+    } catch (e) {
+      console.warn('API getSettings failed.');
+    }
+    return null;
+  },
+
+  async saveSettings(settingsObj) {
+    try {
+      const res = await fetch(`${API_BASE}/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(settingsObj)
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Failed to save settings.' };
+    }
+  },
+
+  // Server-Side Backups
+  async getBackups() {
+    try {
+      const res = await fetch(`${API_BASE}/backups`, { signal: AbortSignal.timeout(2000) });
+      if (res.ok) return await res.json();
+    } catch (e) {
+      console.warn('API getBackups failed.');
+    }
+    return null;
+  },
+
+  async createBackup() {
+    try {
+      const res = await fetch(`${API_BASE}/backups`, { method: 'POST' });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Failed to create server backup.' };
+    }
+  },
+
+  async restoreBackup(name) {
+    try {
+      const res = await fetch(`${API_BASE}/backups/${encodeURIComponent(name)}/restore`, { method: 'POST' });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Failed to restore backup.' };
+    }
+  },
+
+  // Audit Logs
+  async getAuditLogs(limit = 100) {
+    try {
+      const res = await fetch(`${API_BASE}/audit-logs?limit=${limit}`, { signal: AbortSignal.timeout(2000) });
+      if (res.ok) return await res.json();
+    } catch (e) {
+      console.warn('API getAuditLogs failed.');
     }
     return null;
   }

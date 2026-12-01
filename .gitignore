@@ -23,7 +23,11 @@ dist-ssr
 *.sln
 *.sw?
 
-# Database binaries
+# Database binaries & server runtime storage
 *.sqlite
 *.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+server/uploads/
+server/backups/
 

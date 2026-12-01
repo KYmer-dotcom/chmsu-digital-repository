@@ -11,11 +11,88 @@ const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
 
 // Initialize SQLite database instance
 export const db = new DatabaseSync(DB_PATH);
+db.exec('PRAGMA foreign_keys = ON;');
+db.exec('PRAGMA journal_mode = WAL;');
 
 // Initialize Tables from schema.sql
 export function initDatabase() {
   const schemaSql = fs.readFileSync(SCHEMA_PATH, 'utf8');
   db.exec(schemaSql);
+
+  // Safe migrations for existing DB files without losing data
+  const accountCols = db.prepare("PRAGMA table_info(accounts)").all();
+  if (!accountCols.some((c) => c.name === 'status')) {
+    db.exec("ALTER TABLE accounts ADD COLUMN status TEXT NOT NULL DEFAULT 'Active'");
+  }
+
+  const catCols = db.prepare("PRAGMA table_info(categories)").all();
+  if (!catCols.some((c) => c.name === 'default_retention')) {
+    db.exec("ALTER TABLE categories ADD COLUMN default_retention TEXT DEFAULT '5-Year Administrative'");
+    db.exec("UPDATE categories SET default_retention = 'Permanent Archival' WHERE name = 'Policies'");
+    db.exec("UPDATE categories SET default_retention = '10-Year Fiscal' WHERE name = 'Plans'");
+  }
+
+  const docCols = db.prepare("PRAGMA table_info(documents)").all();
+  if (!docCols.some((c) => c.name === 'reference_no')) {
+    db.exec("ALTER TABLE documents ADD COLUMN reference_no TEXT");
+  }
+  if (!docCols.some((c) => c.name === 'document_date')) {
+    db.exec("ALTER TABLE documents ADD COLUMN document_date TEXT");
+  }
+  if (!docCols.some((c) => c.name === 'size_bytes')) {
+    db.exec("ALTER TABLE documents ADD COLUMN size_bytes INTEGER DEFAULT 0");
+  }
+  if (!docCols.some((c) => c.name === 'confidentiality')) {
+    db.exec("ALTER TABLE documents ADD COLUMN confidentiality TEXT DEFAULT 'Internal'");
+  }
+  if (!docCols.some((c) => c.name === 'file_path')) {
+    db.exec("ALTER TABLE documents ADD COLUMN file_path TEXT");
+  }
+  if (!docCols.some((c) => c.name === 'checksum_sha256')) {
+    db.exec("ALTER TABLE documents ADD COLUMN checksum_sha256 TEXT");
+  }
+  if (!docCols.some((c) => c.name === 'is_locked')) {
+    db.exec("ALTER TABLE documents ADD COLUMN is_locked INTEGER DEFAULT 0");
+  }
+  if (!docCols.some((c) => c.name === 'on_hold')) {
+    db.exec("ALTER TABLE documents ADD COLUMN on_hold INTEGER DEFAULT 0");
+  }
+  if (!docCols.some((c) => c.name === 'hold_reason')) {
+    db.exec("ALTER TABLE documents ADD COLUMN hold_reason TEXT");
+  }
+  if (!docCols.some((c) => c.name === 'current_version')) {
+    db.exec("ALTER TABLE documents ADD COLUMN current_version INTEGER DEFAULT 1");
+  }
+  if (!docCols.some((c) => c.name === 'extracted_text')) {
+    db.exec("ALTER TABLE documents ADD COLUMN extracted_text TEXT");
+  }
+
+  const reqCols = db.prepare("PRAGMA table_info(student_requests)").all();
+  if (!reqCols.some((c) => c.name === 'verified_document_id')) {
+    db.exec("ALTER TABLE student_requests ADD COLUMN verified_document_id INTEGER");
+  }
+  if (!reqCols.some((c) => c.name === 'verified_document_ref')) {
+    db.exec("ALTER TABLE student_requests ADD COLUMN verified_document_ref TEXT");
+  }
+
+  // Backfill reference_no on any existing documents missing it
+  const missingRefDocs = db.prepare("SELECT id, year FROM documents WHERE reference_no IS NULL OR reference_no = ''").all();
+  const updateRef = db.prepare("UPDATE documents SET reference_no = ? WHERE id = ?");
+  for (const d of missingRefDocs) {
+    updateRef.run(`RMO-${d.year || '2026'}-${String(d.id).padStart(4, '0')}`, d.id);
+  }
+
+  // Seed default settings if empty
+  const settingsCount = db.prepare('SELECT COUNT(*) as count FROM settings').get().count;
+  if (settingsCount === 0) {
+    const insertSetting = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)');
+    insertSetting.run('repository_title', 'CHMSU Digital Repository');
+    insertSetting.run('campus', 'Talisay Main Campus');
+    insertSetting.run('storage_quota_gb', '50');
+    insertSetting.run('auto_backup', 'true');
+    insertSetting.run('public_search', 'false');
+    insertSetting.run('session_timeout_min', '15');
+  }
 
   // Check if seeding is required
   const accountsCount = db.prepare('SELECT COUNT(*) as count FROM accounts').get().count;

@@ -12,66 +12,65 @@ import UserGuideView from './components/UserGuideView';
 import ReportsView from './components/ReportsView';
 import UsersView from './components/UsersView';
 import SettingsView from './components/SettingsView';
+import AuditLogsView from './components/AuditLogsView';
 import DocumentModal from './components/DocumentModal';
 import StudentRequestsView from './components/StudentRequestsView';
-import { initialDocuments, initialCategories, initialStudentRequests } from './data/mockData';
-import { getCurrentSession, clearCurrentSession, initialAccounts } from './data/accountsDb';
+import { clearCurrentSession, initialAccounts } from './data/accountsDb';
 import { CheckCircle2 } from 'lucide-react';
 import { api } from './services/api';
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState(() => {
-    return getCurrentSession() || initialAccounts[0];
-  });
-  const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    return !!getCurrentSession();
-  });
+  const [currentUser, setCurrentUser] = useState(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [currentView, setCurrentView] = useState('dashboard');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [docCategoryFilter, setDocCategoryFilter] = useState('All');
   const [isDbConnected, setIsDbConnected] = useState(false);
   
-  // Data State with localStorage persistence & automatic schema upgrade
-  const [documents, setDocuments] = useState(() => {
-    const saved = localStorage.getItem('chmsu_docs');
-    if (!saved) return initialDocuments;
-    try {
-      const parsed = JSON.parse(saved);
-      // If legacy docs lack department or mock dataset expanded, upgrade to initialDocuments
-      const needsUpgrade = parsed.some(d => !d.department) || parsed.length < initialDocuments.length;
-      if (needsUpgrade) {
-        localStorage.setItem('chmsu_docs', JSON.stringify(initialDocuments));
-        return initialDocuments;
-      }
-      return parsed;
-    } catch {
-      return initialDocuments;
-    }
-  });
-  const [categories, setCategories] = useState(() => {
-    const saved = localStorage.getItem('chmsu_cats');
-    return saved ? JSON.parse(saved) : initialCategories;
-  });
-  const [studentRequests, setStudentRequests] = useState(() => {
-    const saved = localStorage.getItem('chmsu_student_requests');
-    return saved ? JSON.parse(saved) : initialStudentRequests;
-  });
+  // Live Database State (loaded from SQLite via Express REST API)
+  const [documents, setDocuments] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [studentRequests, setStudentRequests] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [settings, setSettings] = useState({});
+  const [backups, setBackups] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
   const [selectedDocForModal, setSelectedDocForModal] = useState(null);
 
-  // Sync to localStorage
-  const updateDocuments = (docs) => {
-    setDocuments(docs);
-    localStorage.setItem('chmsu_docs', JSON.stringify(docs));
+  const refreshAuditLogs = async () => {
+    const logs = await api.getAuditLogs(100);
+    if (logs) setAuditLogs(logs);
   };
 
-  const updateCategories = (cats) => {
-    setCategories(cats);
-    localStorage.setItem('chmsu_cats', JSON.stringify(cats));
+  const refreshBackups = async () => {
+    const bks = await api.getBackups();
+    if (bks) setBackups(bks);
   };
 
-  const updateStudentRequests = (reqs) => {
-    setStudentRequests(reqs);
-    localStorage.setItem('chmsu_student_requests', JSON.stringify(reqs));
+  const refreshAllFromDatabase = async () => {
+    const health = await api.checkHealth();
+    if (health.isConnected) {
+      setIsDbConnected(true);
+      const [dbDocs, dbReqs, dbCats, dbDepts, dbSettings, dbBackups, dbLogs] = await Promise.all([
+        api.getDocuments(),
+        api.getStudentRequests(),
+        api.getCategories(),
+        api.getDepartments(),
+        api.getSettings(),
+        api.getBackups(),
+        api.getAuditLogs(100)
+      ]);
+      if (dbDocs) setDocuments(dbDocs);
+      if (dbReqs) setStudentRequests(dbReqs);
+      if (dbCats) setCategories(dbCats);
+      if (dbDepts) setDepartments(dbDepts);
+      if (dbSettings) setSettings(dbSettings);
+      if (dbBackups) setBackups(dbBackups);
+      if (dbLogs) setAuditLogs(dbLogs);
+    } else {
+      setIsDbConnected(false);
+    }
   };
 
   // SQLite Database Health Check and Sync on Mount
@@ -81,34 +80,60 @@ export default function App() {
       const health = await api.checkHealth();
       if (health.isConnected && isMounted) {
         setIsDbConnected(true);
-        const [dbDocs, dbReqs, dbCats] = await Promise.all([
+        const [dbDocs, dbReqs, dbCats, dbDepts, dbSettings, dbBackups, dbLogs] = await Promise.all([
           api.getDocuments(),
           api.getStudentRequests(),
-          api.getCategories()
+          api.getCategories(),
+          api.getDepartments(),
+          api.getSettings(),
+          api.getBackups(),
+          api.getAuditLogs(100)
         ]);
-        if (dbDocs && dbDocs.length > 0 && isMounted) updateDocuments(dbDocs);
-        if (dbReqs && dbReqs.length > 0 && isMounted) updateStudentRequests(dbReqs);
-        if (dbCats && dbCats.length > 0 && isMounted) updateCategories(dbCats);
+        if (dbDocs && isMounted) setDocuments(dbDocs);
+        if (dbReqs && isMounted) setStudentRequests(dbReqs);
+        if (dbCats && isMounted) setCategories(dbCats);
+        if (dbDepts && isMounted) setDepartments(dbDepts);
+        if (dbSettings && isMounted) setSettings(dbSettings);
+        if (dbBackups && isMounted) setBackups(dbBackups);
+        if (dbLogs && isMounted) setAuditLogs(dbLogs);
       }
     }
     syncWithSQLiteDatabase();
     return () => { isMounted = false; };
   }, []);
 
-  const handleUpdateRequestStatus = (id, newStatus, extraData = {}) => {
-    const updated = studentRequests.map((r) => 
-      r.id === id ? { ...r, status: newStatus, ...extraData } : r
-    );
-    updateStudentRequests(updated);
-    // Sync to SQLite database
-    api.updateRequestStatus(id, newStatus, extraData);
+  const handleUpdateRequestStatus = async (id, newStatus, extraData = {}) => {
+    const ok = await api.updateRequestStatus(id, newStatus, extraData);
+    if (ok) {
+      setStudentRequests((prev) =>
+        prev.map((r) => (r.id === id ? { ...r, status: newStatus, ...extraData } : r))
+      );
+      refreshAuditLogs();
+    }
   };
 
-  const handleAddRequest = (newReq) => {
-    const updated = [newReq, ...studentRequests];
-    updateStudentRequests(updated);
-    // Sync to SQLite database
-    api.createStudentRequest(newReq);
+  const handleAddRequest = async (newReq) => {
+    const created = await api.createStudentRequest(newReq);
+    if (created) {
+      setStudentRequests((prev) => [created, ...prev]);
+      refreshAuditLogs();
+    }
+  };
+
+  const handleUpdateRequest = async (id, updatedReq) => {
+    const saved = await api.updateStudentRequest(id, updatedReq);
+    if (saved) {
+      setStudentRequests((prev) => prev.map((r) => (r.id === id ? saved : r)));
+      refreshAuditLogs();
+    }
+  };
+
+  const handleDeleteRequest = async (id) => {
+    const ok = await api.deleteStudentRequest(id);
+    if (ok) {
+      setStudentRequests((prev) => prev.filter((r) => r.id !== id));
+      refreshAuditLogs();
+    }
   };
 
   // Toast notifications
@@ -128,35 +153,111 @@ export default function App() {
     }
   };
 
-  const handleUploadSuccess = (newDoc) => {
-    const updated = [newDoc, ...documents];
-    updateDocuments(updated);
-    // Sync to SQLite database
-    api.createDocument(newDoc);
+  const handleUploadSuccess = async (newDoc, file = null) => {
+    const created = await api.createDocument(newDoc, file);
+    if (created) {
+      setDocuments((prev) => [created, ...prev]);
+      const dbCats = await api.getCategories();
+      if (dbCats) setCategories(dbCats);
+      refreshAuditLogs();
+    }
     setCurrentView('documents');
   };
 
-  const handleDeleteDocument = (id) => {
-    const updated = documents.filter((d) => d.id !== id);
-    updateDocuments(updated);
-    // Sync to SQLite database
-    api.deleteDocument(id);
+  const handleBatchUploadSuccess = async (files, sharedMeta, titles) => {
+    const res = await api.createBatchDocuments(files, sharedMeta, titles);
+    if (res.success && res.documents) {
+      setDocuments((prev) => [...res.documents.reverse(), ...prev]);
+      const dbCats = await api.getCategories();
+      if (dbCats) setCategories(dbCats);
+      refreshAuditLogs();
+    }
+    setCurrentView('documents');
+    return res;
   };
 
-  const handleAddCategory = (newCat) => {
-    const updated = [...categories, newCat];
-    updateCategories(updated);
+  const handleUpdateDocument = async (id, updatedFields) => {
+    const res = await api.updateDocument(id, updatedFields);
+    if (res.ok && res.document) {
+      setDocuments((prev) => prev.map((d) => (d.id === id ? res.document : d)));
+      if (selectedDocForModal?.id === id) setSelectedDocForModal(res.document);
+      const dbCats = await api.getCategories();
+      if (dbCats) setCategories(dbCats);
+      refreshAuditLogs();
+    }
+    return res;
   };
 
-  const handleDeleteCategory = (id) => {
-    const updated = categories.filter((c) => c.id !== id);
-    updateCategories(updated);
+  const handleDeleteDocument = async (id) => {
+    const res = await api.deleteDocument(id);
+    if (res.ok) {
+      setDocuments((prev) => prev.filter((d) => d.id !== id));
+      const dbCats = await api.getCategories();
+      if (dbCats) setCategories(dbCats);
+      refreshAuditLogs();
+    }
+    return res;
+  };
+
+  const handleToggleDocumentLock = async (id, isLocked) => {
+    const res = await api.setDocumentLock(id, isLocked);
+    if (res.success && res.document) {
+      setDocuments((prev) => prev.map((d) => (d.id === id ? res.document : d)));
+      if (selectedDocForModal?.id === id) setSelectedDocForModal(res.document);
+      refreshAuditLogs();
+    }
+    return res;
+  };
+
+  const handleToggleDocumentHold = async (id, onHold, holdReason = '') => {
+    const res = await api.setDocumentHold(id, onHold, holdReason);
+    if (res.success && res.document) {
+      setDocuments((prev) => prev.map((d) => (d.id === id ? res.document : d)));
+      if (selectedDocForModal?.id === id) setSelectedDocForModal(res.document);
+      refreshAuditLogs();
+    }
+    return res;
+  };
+
+  const handleAddCategory = async (newCat) => {
+    const created = await api.createCategory(newCat);
+    if (created) {
+      setCategories((prev) => [...prev, created]);
+      refreshAuditLogs();
+    }
+  };
+
+  const handleUpdateCategory = async (id, catData) => {
+    const saved = await api.updateCategory(id, catData);
+    if (saved) {
+      setCategories((prev) => prev.map((c) => (c.id === id ? saved : c)));
+      const dbDocs = await api.getDocuments();
+      if (dbDocs) setDocuments(dbDocs);
+      refreshAuditLogs();
+    }
+  };
+
+  const handleDeleteCategory = async (id) => {
+    const res = await api.deleteCategory(id);
+    if (res.ok) {
+      setCategories((prev) => prev.filter((c) => c.id !== id));
+      refreshAuditLogs();
+    }
+    return res;
+  };
+
+  const handleSaveSettings = async (newSettings) => {
+    const res = await api.saveSettings(newSettings);
+    if (res.success && res.settings) {
+      setSettings(res.settings);
+      refreshAuditLogs();
+    }
+    return res;
   };
 
   // Restore State Handler
-  const handleRestoreState = (restoredDocs, restoredCats) => {
-    if (restoredDocs) updateDocuments(restoredDocs);
-    if (restoredCats) updateCategories(restoredCats);
+  const handleRestoreState = async () => {
+    await refreshAllFromDatabase();
     setCurrentView('documents');
   };
 
@@ -203,7 +304,16 @@ export default function App() {
       {/* Document Details Modal */}
       <DocumentModal 
         doc={selectedDocForModal}
+        currentUser={currentUser}
         onClose={() => setSelectedDocForModal(null)}
+        onToggleLock={handleToggleDocumentLock}
+        onToggleHold={handleToggleDocumentHold}
+        onDocumentUpdated={(updatedDoc) => {
+          setDocuments((prev) => prev.map((d) => (d.id === updatedDoc.id ? updatedDoc : d)));
+          setSelectedDocForModal(updatedDoc);
+          refreshAuditLogs();
+        }}
+        onRefreshAuditLogs={refreshAuditLogs}
         showToast={showToast}
       />
 
@@ -226,7 +336,7 @@ export default function App() {
           onLogout={handleLogout}
           onSwitchOffice={handleSwitchOffice}
           currentUser={currentUser}
-          isDbConnected={isDbConnected}
+          auditLogs={auditLogs}
           onNavigate={setCurrentView}
         />
 
@@ -235,7 +345,10 @@ export default function App() {
             <DashboardView 
               currentUser={currentUser}
               documents={documents}
+              categories={categories}
               studentRequests={studentRequests}
+              settings={settings}
+              backups={backups}
               onNavigate={setCurrentView}
               onSelectDocument={setSelectedDocForModal}
             />
@@ -247,6 +360,8 @@ export default function App() {
               documents={documents}
               onUpdateRequestStatus={handleUpdateRequestStatus}
               onAddRequest={handleAddRequest}
+              onUpdateRequest={handleUpdateRequest}
+              onDeleteRequest={handleDeleteRequest}
               showToast={showToast}
             />
           )}
@@ -255,17 +370,27 @@ export default function App() {
             <DocumentsView 
               currentUser={currentUser}
               documents={documents}
+              departments={departments}
+              categories={categories}
+              initialCategoryFilter={docCategoryFilter}
               onNavigate={setCurrentView}
               onSelectDocument={setSelectedDocForModal}
+              onUpdateDocument={handleUpdateDocument}
               onDeleteDocument={handleDeleteDocument}
+              onToggleLock={handleToggleDocumentLock}
+              onToggleHold={handleToggleDocumentHold}
               showToast={showToast}
             />
           )}
 
           {currentView === 'upload' && (
             <UploadWizardView 
+              departments={departments}
+              categories={categories}
+              documents={documents}
               onCancel={() => setCurrentView('documents')}
               onUploadSuccess={handleUploadSuccess}
+              onBatchUploadSuccess={handleBatchUploadSuccess}
               showToast={showToast}
             />
           )}
@@ -284,7 +409,12 @@ export default function App() {
             <CategoriesView 
               categories={categories}
               onAddCategory={handleAddCategory}
+              onUpdateCategory={handleUpdateCategory}
               onDeleteCategory={handleDeleteCategory}
+              onSelectCategoryFilter={(catName) => {
+                setDocCategoryFilter(catName);
+                setCurrentView('documents');
+              }}
               showToast={showToast}
             />
           )}
@@ -293,8 +423,17 @@ export default function App() {
             <BackupRecoveryView 
               documents={documents}
               categories={categories}
+              backups={backups}
+              onRefreshBackups={refreshBackups}
               onRestoreState={handleRestoreState}
               showToast={showToast}
+            />
+          )}
+
+          {currentView === 'audit' && (
+            <AuditLogsView 
+              auditLogs={auditLogs}
+              onRefreshLogs={refreshAuditLogs}
             />
           )}
 
@@ -307,6 +446,7 @@ export default function App() {
               currentUser={currentUser}
               studentRequests={studentRequests}
               documents={documents}
+              settings={settings}
               showToast={showToast} 
             />
           )}
@@ -316,7 +456,12 @@ export default function App() {
           )}
 
           {currentView === 'settings' && (
-            <SettingsView showToast={showToast} />
+            <SettingsView 
+              currentUser={currentUser}
+              settings={settings}
+              onSaveSettings={handleSaveSettings}
+              showToast={showToast} 
+            />
           )}
         </main>
       </div>
