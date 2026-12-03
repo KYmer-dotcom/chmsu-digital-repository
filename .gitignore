@@ -23,6 +23,14 @@ dist-ssr
 *.sln
 *.sw?
 
+# Environment variables
+.env
+.env.*
+
+# AI assistant skill files
+.agents/
+skills-lock.json
+
 # Database binaries & server runtime storage
 *.sqlite
 *.sqlite-journal
