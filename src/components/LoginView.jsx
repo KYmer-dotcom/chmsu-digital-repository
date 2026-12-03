@@ -28,18 +28,6 @@ export default function LoginView({ onLoginSuccess }) {
     }
   };
 
-  const handleSsoLogin = async () => {
-    setIsSubmitting(true);
-    const result = await api.login('records', 'admin123');
-    setIsSubmitting(false);
-    if (result.success) {
-      localStorage.setItem('chmsu_current_session', JSON.stringify(result.user));
-      onLoginSuccess(result.user);
-    } else {
-      setErrorMessage(result.message || 'SSO login failed.');
-    }
-  };
-
   return (
     <div className="login-v2-container">
       {/* Background with Dark Vignette Overlay */}
@@ -146,21 +134,6 @@ export default function LoginView({ onLoginSuccess }) {
             {/* Sign In Primary Button */}
             <button type="submit" className="v2-btn-login">
               Sign In
-            </button>
-
-            {/* Divider 'or' */}
-            <div className="v2-divider">
-              <span>or</span>
-            </div>
-
-            {/* SSO Institutional Option */}
-            <button 
-              type="button" 
-              className="v2-btn-sso"
-              onClick={handleSsoLogin}
-            >
-              <ShieldCheck size={18} color="#10b981" />
-              <span>Sign in with CHMSU Account</span>
             </button>
           </form>
 
