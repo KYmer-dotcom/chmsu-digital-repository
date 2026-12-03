@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  FileCode2, 
-  Eye, 
-  Download, 
+import * as XLSX from 'xlsx';
+import {
+  FileCode2,
+  Eye,
+  Download,
   MoreVertical,
   ChevronLeft,
   ChevronRight,
@@ -33,24 +34,25 @@ function getDeptShortCode(deptName, deptList) {
   return deptName.split(' ').filter(w => w.length > 2).map(w => w[0]).join('').slice(0, 4).toUpperCase() || 'RMO';
 }
 
-export default function DocumentsView({ 
+export default function DocumentsView({
   currentUser,
-  documents = [], 
+  documents = [],
   departments = [],
   categories = [],
   initialCategoryFilter = 'All',
-  onNavigate, 
-  onSelectDocument, 
+  initialDepartmentFilter = 'All',
+  onNavigate,
+  onSelectDocument,
   onUpdateDocument,
   onDeleteDocument,
   onToggleLock,
   onToggleHold,
-  showToast 
+  showToast
 }) {
   const isRegistrar = currentUser?.role === 'Registrar';
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState(initialCategoryFilter || 'All');
-  const [selectedDepartment, setSelectedDepartment] = useState('All');
+  const [selectedDepartment, setSelectedDepartment] = useState(initialDepartmentFilter || 'All');
   const [selectedType, setSelectedType] = useState('All');
   const [selectedYear, setSelectedYear] = useState('All');
   const [sortKey, setSortKey] = useState('id');
@@ -75,9 +77,16 @@ export default function DocumentsView({
     }
   }, [initialCategoryFilter]);
 
+  useEffect(() => {
+    if (initialDepartmentFilter) {
+      setSelectedDepartment(initialDepartmentFilter);
+      setCurrentPage(1);
+    }
+  }, [initialDepartmentFilter]);
+
   const deptList = departments.length > 0 ? departments : chmsuTalisayDepartments;
   const availableYears = [...new Set(documents.map((d) => d.year).filter(Boolean))].sort().reverse();
-  const categoryOptions = categories.length > 0 ? categories.map(c => c.name) : ['Policies', 'Reports', 'Manuals', 'Forms', 'Plans', 'Others'];
+  const categoryOptions = categories.length > 0 ? categories.map(c => c.name) : ['Travel Orders', 'Policies', 'Memo', 'Manuals'];
 
   const openEditDocModal = (doc) => {
     setEditingDoc(doc);
@@ -158,6 +167,14 @@ export default function DocumentsView({
   });
 
   const sortedDocs = [...filteredDocs].sort((a, b) => {
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      const aRef = (a.referenceNo || '').toLowerCase();
+      const bRef = (b.referenceNo || '').toLowerCase();
+      const aScore = aRef === q ? 2 : aRef.includes(q) ? 1 : 0;
+      const bScore = bRef === q ? 2 : bRef.includes(q) ? 1 : 0;
+      if (aScore !== bScore) return bScore - aScore;
+    }
     const dir = sortDir === 'asc' ? 1 : -1;
     if (sortKey === 'title') return a.title.localeCompare(b.title) * dir;
     if (sortKey === 'size') return ((a.sizeBytes || 0) - (b.sizeBytes || 0)) * dir;
@@ -217,41 +234,63 @@ export default function DocumentsView({
     const source = onlySelected && selectedIds.length > 0
       ? sortedDocs.filter((d) => selectedIds.includes(d.id))
       : sortedDocs;
-    const headers = ["Ref No.", "Title", "Category", "Department", "Type", "Date Uploaded", "Size", "Author", "Retention"];
-    const rows = source.map(d => [
-      d.referenceNo || `RMO-${d.year || '2026'}-${String(d.id).padStart(4, '0')}`,
-      `"${d.title.replace(/"/g, '""')}"`,
-      d.category,
-      `"${(d.department || 'Records Office').replace(/"/g, '""')}"`,
-      d.type,
-      d.dateUploaded,
-      d.size,
-      `"${(d.uploadedBy || 'Archivist').replace(/"/g, '""')}"`,
-      d.retentionStatus || (d.category === 'Policies' ? 'Permanent Archival' : d.category === 'Plans' ? '10-Year Fiscal' : '5-Year Administrative')
-    ]);
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `chmsu_records_inventory_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    showToast(`Exported ${source.length} records to CSV!`);
+    const rows = source.map((d) => ({
+      'Control No.': d.referenceNo || `RMO-${d.year || '2026'}-${String(d.id).padStart(4, '0')}`,
+      'Document Title': d.title,
+      'Category': d.category,
+      'Intended Office': d.department || 'Records Management Office',
+      'File Type': d.type,
+      'Date Uploaded': d.dateUploaded,
+      'Size': d.size,
+      'Uploaded By': d.uploadedBy || 'Records Officer',
+      'NAP Retention': d.retentionStatus || (d.category === 'Policies' ? 'Permanent Archival' : '5-Year Administrative'),
+      'Confidentiality': d.confidentiality || 'Internal'
+    }));
+
+    const headers = [
+      'Control No.',
+      'Document Title',
+      'Category',
+      'Intended Office',
+      'File Type',
+      'Date Uploaded',
+      'Size',
+      'Uploaded By',
+      'NAP Retention',
+      'Confidentiality'
+    ];
+    const worksheet = XLSX.utils.json_to_sheet(rows, { header: headers });
+    worksheet['!cols'] = headers.map((header) => {
+      const maxCellLen = rows.reduce((max, row) => Math.max(max, String(row[header] ?? '').length), header.length);
+      return { wch: Math.min(Math.max(maxCellLen + 4, 12), 70) };
+    });
+    if (rows.length > 0) {
+      worksheet['!autofilter'] = {
+        ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: headers.length - 1 } })
+      };
+    }
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Records Inventory');
+    XLSX.writeFile(workbook, `chmsu_records_inventory_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    showToast(`Exported ${source.length} record(s) to Excel (.xlsx)!`);
   };
 
-  const hasActiveFilters = 
+  const hasActiveFilters =
     searchQuery.trim() !== '' ||
-    selectedCategory !== 'All' || 
-    selectedDepartment !== 'All' || 
-    selectedType !== 'All' || 
+    selectedCategory !== 'All' ||
+    selectedDepartment !== 'All' ||
+    selectedType !== 'All' ||
     selectedYear !== 'All';
 
   return (
     <div className="page-content">
       <div className="page-header">
-        <h2 className="page-title">Documents</h2>
-        <p className="page-subtitle">Browse, filter, and retrieve official CHMSU Talisay records</p>
+        <h2 className="page-title">{isRegistrar ? 'Archived Records' : 'Documents'}</h2>
+        <p className="page-subtitle">
+          {isRegistrar
+            ? 'Browse, inspect, and retrieve official CHMSU Talisay archives for verification'
+            : 'Browse, filter, and retrieve official CHMSU Talisay records'}
+        </p>
       </div>
 
       {/* Filters & Export Action Bar */}
@@ -269,7 +308,7 @@ export default function DocumentsView({
             />
           </div>
 
-          <select 
+          <select
             className="filter-select"
             value={selectedCategory}
             onChange={(e) => {
@@ -283,8 +322,8 @@ export default function DocumentsView({
             ))}
           </select>
 
-          {/* Department / Office Filter */}
-          <select 
+          {/* Office Filter */}
+          <select
             className="filter-select"
             value={selectedDepartment}
             onChange={(e) => {
@@ -293,24 +332,15 @@ export default function DocumentsView({
             }}
             style={{ minWidth: '200px' }}
           >
-            <option value="All">All Departments / Offices</option>
-            <optgroup label="Academic Colleges (Talisay)">
-              {deptList
-                .filter(d => d.type === 'Academic')
-                .map(d => (
-                  <option key={d.code || d.id} value={d.name}>{d.name}</option>
-                ))}
-            </optgroup>
-            <optgroup label="Administrative Offices">
-              {deptList
-                .filter(d => d.type === 'Administrative')
-                .map(d => (
-                  <option key={d.code || d.id} value={d.name}>{d.name}</option>
-                ))}
-            </optgroup>
+            <option value="All">All Offices</option>
+            {deptList
+              .filter(d => d.type !== 'Academic')
+              .map(d => (
+                <option key={d.code || d.id} value={d.name}>{d.name}</option>
+              ))}
           </select>
 
-          <select 
+          <select
             className="filter-select"
             value={selectedType}
             onChange={(e) => {
@@ -324,7 +354,7 @@ export default function DocumentsView({
             <option value="XLSX">XLSX</option>
           </select>
 
-          <select 
+          <select
             className="filter-select"
             value={selectedYear}
             onChange={(e) => {
@@ -374,23 +404,25 @@ export default function DocumentsView({
               <span>Export Selected ({selectedIds.length})</span>
             </button>
           )}
-          <button
-            className="btn-outline"
-            onClick={() => setIsTransmittalOpen(true)}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', height: '38px', fontSize: '0.82rem', padding: '0 14px' }}
-            title="Generate Official CHMSU Transmittal Sheet"
-          >
-            <FileSpreadsheet size={15} color="#0e8345" />
-            <span>Transmittal Sheet</span>
-          </button>
+          {!isRegistrar && (
+            <button
+              className="btn-outline"
+              onClick={() => setIsTransmittalOpen(true)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', height: '38px', fontSize: '0.82rem', padding: '0 14px' }}
+              title="Generate Official CHMSU Transmittal Sheet"
+            >
+              <FileSpreadsheet size={15} color="#0e8345" />
+              <span>Transmittal Sheet</span>
+            </button>
+          )}
           <button
             className="btn-outline"
             onClick={() => handleExportCSV(false)}
             style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', height: '38px', fontSize: '0.82rem', padding: '0 12px' }}
-            title="Export filtered records to CSV"
+            title="Export filtered records directly to an Excel (.xlsx) workbook"
           >
-            <Download size={15} color="#0284c7" />
-            <span>CSV</span>
+            <FileSpreadsheet size={15} color="#0e8345" />
+            <span>Excel (.xlsx)</span>
           </button>
         </div>
       </div>
@@ -409,14 +441,14 @@ export default function DocumentsView({
                     aria-label="Select all on page"
                   />
                 </th>
-                <th>Ref No.</th>
+                <th>Control No.</th>
                 <th onClick={() => toggleSort('title')} style={{ cursor: 'pointer', userSelect: 'none' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                     Title <ArrowUpDown size={13} color="#94a3b8" />
                   </span>
                 </th>
                 <th>Category</th>
-                <th>Dept</th>
+                <th>Office</th>
                 <th>NAP Retention</th>
                 <th onClick={() => toggleSort('date')} style={{ cursor: 'pointer', userSelect: 'none' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
@@ -436,233 +468,126 @@ export default function DocumentsView({
                 const deptCode = getDeptShortCode(doc.department, deptList);
                 const retention = doc.retentionStatus || '5-Year Administrative';
                 return (
-                <tr key={doc.id}>
-                  <td style={{ textAlign: 'center' }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.includes(doc.id)}
-                      onChange={() => toggleSelectOne(doc.id)}
-                      aria-label={`Select ${doc.title}`}
-                    />
-                  </td>
-                  <td style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: '#475569', whiteSpace: 'nowrap' }}>
-                    {doc.referenceNo || `RMO-${doc.year || '2026'}-${String(doc.id).padStart(4, '0')}`}
-                  </td>
-                  <td>
-                    <div 
-                      className="doc-title-cell" 
-                      style={{ cursor: 'pointer' }}
-                      onClick={() => onSelectDocument(doc)}
-                    >
-                      <span 
-                        className="pdf-badge"
-                        style={{ 
-                          backgroundColor: `${getDocIconColor(doc.category)}15`, 
-                          color: getDocIconColor(doc.category) 
-                        }}
-                      >
-                        <FileCode2 size={16} />
-                      </span>
-                      <span>{doc.title}</span>
-                      {doc.isLocked && (
-                        <span title="Locked Official Record" style={{ display: 'inline-flex', color: '#1d4ed8', marginLeft: '4px' }}>
-                          <Lock size={13} />
-                        </span>
-                      )}
-                      {doc.onHold && (
-                        <span title={`Retention Hold: ${doc.holdReason || 'Audit'}`} style={{ display: 'inline-flex', color: '#b45309', marginLeft: '4px' }}>
-                          <PauseCircle size={13} />
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td>
-                    <span className={`badge ${getBadgeClass(doc.category)}`}>
-                      {doc.category}
-                    </span>
-                  </td>
-                  <td>
-                    <span 
-                      className="dept-pill"
-                      title={doc.department || 'Records Management Office'}
-                      onClick={() => setSelectedDepartment(doc.department || 'All')}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        fontSize: '0.76rem',
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        background: '#f1f5f9',
-                        color: '#1e293b',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        border: '1px solid #e2e8f0',
-                        whiteSpace: 'nowrap'
-                      }}
-                    >
-                      <Building2 size={12} color="#0e8345" style={{ flexShrink: 0 }} />
-                      <span>{deptCode}</span>
-                    </span>
-                  </td>
-                  <td>
-                    <span className="badge" style={{
-                      fontSize: '0.72rem',
-                      whiteSpace: 'nowrap',
-                      background: retention === 'Permanent Archival' ? '#ecfdf5' : retention === '10-Year Fiscal' ? '#fef3c7' : '#f1f5f9',
-                      color: retention === 'Permanent Archival' ? '#047857' : retention === '10-Year Fiscal' ? '#92400e' : '#334155'
-                    }}>
-                      {retention}
-                    </span>
-                  </td>
-                  <td style={{ color: '#64748b', whiteSpace: 'nowrap' }}>{doc.dateUploaded}</td>
-                  <td style={{ color: '#64748b', whiteSpace: 'nowrap' }}>{doc.size}</td>
-                  <td>
-                    <div className="table-actions" style={{ justifyContent: 'center', position: 'relative' }}>
-                      <button 
-                        className="action-icon-btn" 
-                        title="View Document"
+                  <tr key={doc.id}>
+                    <td style={{ textAlign: 'center' }}>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(doc.id)}
+                        onChange={() => toggleSelectOne(doc.id)}
+                        aria-label={`Select ${doc.title}`}
+                      />
+                    </td>
+                    <td style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: '#475569', whiteSpace: 'nowrap' }}>
+                      {doc.referenceNo || `RMO-${doc.year || '2026'}-${String(doc.id).padStart(4, '0')}`}
+                    </td>
+                    <td>
+                      <div
+                        className="doc-title-cell"
+                        style={{ cursor: 'pointer' }}
                         onClick={() => onSelectDocument(doc)}
                       >
-                        <Eye size={17} />
-                      </button>
-                      <button 
-                        className="action-icon-btn" 
-                        title="Download PDF"
-                        onClick={(e) => handleDownload(e, doc)}
-                      >
-                        <Download size={17} />
-                      </button>
-                      <div style={{ position: 'relative' }}>
-                        <button 
-                          className="action-icon-btn" 
-                          title="More options"
-                          onClick={() => setActiveMenuId(activeMenuId === doc.id ? null : doc.id)}
+                        <span
+                          className="pdf-badge"
+                          style={{
+                            backgroundColor: `${getDocIconColor(doc.category)}15`,
+                            color: getDocIconColor(doc.category)
+                          }}
                         >
-                          <MoreVertical size={17} />
+                          <FileCode2 size={16} />
+                        </span>
+                        <span>{doc.title}</span>
+                        {doc.isLocked && (
+                          <span title="Locked Official Record" style={{ display: 'inline-flex', color: '#1d4ed8', marginLeft: '4px' }}>
+                            <Lock size={13} />
+                          </span>
+                        )}
+                        {doc.onHold && (
+                          <span title={`Retention Hold: ${doc.holdReason || 'Audit'}`} style={{ display: 'inline-flex', color: '#b45309', marginLeft: '4px' }}>
+                            <PauseCircle size={13} />
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`badge ${getBadgeClass(doc.category)}`}>
+                        {doc.category}
+                      </span>
+                    </td>
+                    <td>
+                      <span
+                        className="dept-pill"
+                        title={doc.department || 'Records Management Office'}
+                        onClick={() => setSelectedDepartment(doc.department || 'All')}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          fontSize: '0.76rem',
+                          padding: '4px 8px',
+                          borderRadius: '6px',
+                          background: '#f1f5f9',
+                          color: '#1e293b',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          border: '1px solid #e2e8f0',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        <Building2 size={12} color="#0e8345" style={{ flexShrink: 0 }} />
+                        <span>{deptCode}</span>
+                      </span>
+                    </td>
+                    <td>
+                      <span className="badge" style={{
+                        fontSize: '0.72rem',
+                        whiteSpace: 'nowrap',
+                        background: retention === 'Permanent Archival' ? '#ecfdf5' : retention === '10-Year Fiscal' ? '#fef3c7' : '#f1f5f9',
+                        color: retention === 'Permanent Archival' ? '#047857' : retention === '10-Year Fiscal' ? '#92400e' : '#334155'
+                      }}>
+                        {retention}
+                      </span>
+                    </td>
+                    <td style={{ color: '#64748b', whiteSpace: 'nowrap' }}>{doc.dateUploaded}</td>
+                    <td style={{ color: '#64748b', whiteSpace: 'nowrap' }}>{doc.size}</td>
+                    <td>
+                      <div className="table-actions" style={{ justifyContent: 'center', position: 'relative' }}>
+                        <button
+                          className="action-icon-btn"
+                          title="View Document"
+                          onClick={() => onSelectDocument(doc)}
+                        >
+                          <Eye size={17} />
                         </button>
-                        {activeMenuId === doc.id && (
-                          <div style={{
-                            position: 'absolute',
-                            right: 0,
-                            top: '30px',
-                            background: '#ffffff',
-                            borderRadius: '8px',
-                            border: '1px solid #e2e8f0',
-                            boxShadow: '0 8px 20px rgba(0,0,0,0.1)',
-                            padding: '4px',
-                            zIndex: 20,
-                            minWidth: '130px'
-                          }}>
-                            <button
-                              onClick={(e) => handleShare(e, doc)}
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '8px',
-                                width: '100%',
-                                padding: '8px 10px',
-                                border: 'none',
-                                background: 'transparent',
-                                fontSize: '0.8rem',
-                                color: '#1e293b',
-                                cursor: 'pointer',
-                                borderRadius: '4px'
-                              }}
-                            >
-                              <Share2 size={14} /> Share Link
-                            </button>
-                            {!isRegistrar && (
-                              <>
-                                <button
-                                  onClick={() => openEditDocModal(doc)}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '8px',
-                                    width: '100%',
-                                    padding: '8px 10px',
-                                    border: 'none',
-                                    background: 'transparent',
-                                    fontSize: '0.8rem',
-                                    color: doc.isLocked ? '#94a3b8' : '#0e8345',
-                                    cursor: 'pointer',
-                                    borderRadius: '4px'
-                                  }}
-                                >
-                                  <Edit2 size={14} /> Edit Record
-                                </button>
-                                {onToggleLock && (
-                                  <button
-                                    onClick={async () => {
-                                      await onToggleLock(doc.id, !doc.isLocked);
-                                      setActiveMenuId(null);
-                                      showToast(doc.isLocked ? 'Record unlocked.' : 'Record locked as official archive.');
-                                    }}
-                                    style={{
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: '8px',
-                                      width: '100%',
-                                      padding: '8px 10px',
-                                      border: 'none',
-                                      background: 'transparent',
-                                      fontSize: '0.8rem',
-                                      color: '#1d4ed8',
-                                      cursor: 'pointer',
-                                      borderRadius: '4px'
-                                    }}
-                                  >
-                                    {doc.isLocked ? <Unlock size={14} /> : <Lock size={14} />}
-                                    {doc.isLocked ? 'Unlock Record' : 'Lock Record'}
-                                  </button>
-                                )}
-                                {onToggleHold && (
-                                  <button
-                                    onClick={async () => {
-                                      setActiveMenuId(null);
-                                      if (doc.onHold) {
-                                        await onToggleHold(doc.id, false, '');
-                                        showToast('Retention hold released.');
-                                      } else {
-                                        const reason = window.prompt('Reason for Retention Hold:', 'AACCUP Accreditation');
-                                        if (reason !== null) {
-                                          await onToggleHold(doc.id, true, reason.trim() || 'Institutional Audit');
-                                          showToast('Retention hold placed.');
-                                        }
-                                      }
-                                    }}
-                                    style={{
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: '8px',
-                                      width: '100%',
-                                      padding: '8px 10px',
-                                      border: 'none',
-                                      background: 'transparent',
-                                      fontSize: '0.8rem',
-                                      color: '#b45309',
-                                      cursor: 'pointer',
-                                      borderRadius: '4px'
-                                    }}
-                                  >
-                                    <PauseCircle size={14} />
-                                    {doc.onHold ? 'Release Hold' : 'Place Hold'}
-                                  </button>
-                                )}
-                              </>
-                            )}
-                            {!isRegistrar && (
+                        <button
+                          className="action-icon-btn"
+                          title="Download PDF"
+                          onClick={(e) => handleDownload(e, doc)}
+                        >
+                          <Download size={17} />
+                        </button>
+                        <div style={{ position: 'relative' }}>
+                          <button
+                            className="action-icon-btn"
+                            title="More options"
+                            onClick={() => setActiveMenuId(activeMenuId === doc.id ? null : doc.id)}
+                          >
+                            <MoreVertical size={17} />
+                          </button>
+                          {activeMenuId === doc.id && (
+                            <div style={{
+                              position: 'absolute',
+                              right: 0,
+                              top: '30px',
+                              background: '#ffffff',
+                              borderRadius: '8px',
+                              border: '1px solid #e2e8f0',
+                              boxShadow: '0 8px 20px rgba(0,0,0,0.1)',
+                              padding: '4px',
+                              zIndex: 20,
+                              minWidth: '130px'
+                            }}>
                               <button
-                                onClick={async () => {
-                                  const res = await onDeleteDocument(doc.id);
-                                  setActiveMenuId(null);
-                                  if (res && res.ok === false) {
-                                    showToast(res.message || 'Cannot delete this record.');
-                                  } else {
-                                    showToast(`Deleted "${doc.title}"`);
-                                  }
-                                }}
+                                onClick={(e) => handleShare(e, doc)}
                                 style={{
                                   display: 'flex',
                                   alignItems: 'center',
@@ -672,20 +597,127 @@ export default function DocumentsView({
                                   border: 'none',
                                   background: 'transparent',
                                   fontSize: '0.8rem',
-                                  color: '#ef4444',
+                                  color: '#1e293b',
                                   cursor: 'pointer',
                                   borderRadius: '4px'
                                 }}
                               >
-                                <Trash2 size={14} /> Delete
+                                <Share2 size={14} /> Share Link
                               </button>
-                            )}
-                          </div>
-                        )}
+                              {!isRegistrar && (
+                                <>
+                                  <button
+                                    onClick={() => openEditDocModal(doc)}
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '8px',
+                                      width: '100%',
+                                      padding: '8px 10px',
+                                      border: 'none',
+                                      background: 'transparent',
+                                      fontSize: '0.8rem',
+                                      color: doc.isLocked ? '#94a3b8' : '#0e8345',
+                                      cursor: 'pointer',
+                                      borderRadius: '4px'
+                                    }}
+                                  >
+                                    <Edit2 size={14} /> Edit Record
+                                  </button>
+                                  {onToggleLock && (
+                                    <button
+                                      onClick={async () => {
+                                        await onToggleLock(doc.id, !doc.isLocked);
+                                        setActiveMenuId(null);
+                                        showToast(doc.isLocked ? 'Record unlocked.' : 'Record locked as official archive.');
+                                      }}
+                                      style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '8px',
+                                        width: '100%',
+                                        padding: '8px 10px',
+                                        border: 'none',
+                                        background: 'transparent',
+                                        fontSize: '0.8rem',
+                                        color: '#1d4ed8',
+                                        cursor: 'pointer',
+                                        borderRadius: '4px'
+                                      }}
+                                    >
+                                      {doc.isLocked ? <Unlock size={14} /> : <Lock size={14} />}
+                                      {doc.isLocked ? 'Unlock Record' : 'Lock Record'}
+                                    </button>
+                                  )}
+                                  {onToggleHold && (
+                                    <button
+                                      onClick={async () => {
+                                        setActiveMenuId(null);
+                                        if (doc.onHold) {
+                                          await onToggleHold(doc.id, false, '');
+                                          showToast('Retention hold released.');
+                                        } else {
+                                          const reason = window.prompt('Reason for Retention Hold:', 'AACCUP Accreditation');
+                                          if (reason !== null) {
+                                            await onToggleHold(doc.id, true, reason.trim() || 'Institutional Audit');
+                                            showToast('Retention hold placed.');
+                                          }
+                                        }
+                                      }}
+                                      style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '8px',
+                                        width: '100%',
+                                        padding: '8px 10px',
+                                        border: 'none',
+                                        background: 'transparent',
+                                        fontSize: '0.8rem',
+                                        color: '#b45309',
+                                        cursor: 'pointer',
+                                        borderRadius: '4px'
+                                      }}
+                                    >
+                                      <PauseCircle size={14} />
+                                      {doc.onHold ? 'Release Hold' : 'Place Hold'}
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                              {!isRegistrar && (
+                                <button
+                                  onClick={async () => {
+                                    const res = await onDeleteDocument(doc.id);
+                                    setActiveMenuId(null);
+                                    if (res && res.ok === false) {
+                                      showToast(res.message || 'Cannot delete this record.');
+                                    } else {
+                                      showToast(`Deleted "${doc.title}"`);
+                                    }
+                                  }}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                    width: '100%',
+                                    padding: '8px 10px',
+                                    border: 'none',
+                                    background: 'transparent',
+                                    fontSize: '0.8rem',
+                                    color: '#ef4444',
+                                    cursor: 'pointer',
+                                    borderRadius: '4px'
+                                  }}
+                                >
+                                  <Trash2 size={14} /> Delete
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                </tr>
+                    </td>
+                  </tr>
                 );
               })}
             </tbody>
@@ -704,8 +736,8 @@ export default function DocumentsView({
           </div>
 
           <div className="pagination-controls">
-            <button 
-              className="page-btn" 
+            <button
+              className="page-btn"
               onClick={() => setCurrentPage(Math.max(1, safePage - 1))}
               disabled={safePage === 1}
             >
@@ -720,7 +752,7 @@ export default function DocumentsView({
                 {pageNum}
               </button>
             ))}
-            <button 
+            <button
               className="page-btn"
               onClick={() => setCurrentPage(Math.min(totalPages, safePage + 1))}
               disabled={safePage === totalPages}
@@ -734,8 +766,8 @@ export default function DocumentsView({
       {/* Modal: Official CHMSU Transmittal Sheet */}
       {isTransmittalOpen && (
         <div className="modal-backdrop" onClick={() => setIsTransmittalOpen(false)}>
-          <div 
-            className="modal-card" 
+          <div
+            className="modal-card"
             style={{ maxWidth: '820px', width: '95%', maxHeight: '90vh', overflowY: 'auto', background: '#ffffff' }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -751,8 +783,8 @@ export default function DocumentsView({
                   </span>
                 </div>
               </div>
-              <button 
-                className="action-icon-btn" 
+              <button
+                className="action-icon-btn"
                 onClick={() => setIsTransmittalOpen(false)}
               >
                 <X size={18} />
@@ -762,10 +794,10 @@ export default function DocumentsView({
             <div className="modal-body" style={{ padding: '24px' }}>
               {/* Official CHMSU Letterhead */}
               <div style={{ textAlign: 'center', borderBottom: '2px solid #0f382c', paddingBottom: '16px', marginBottom: '20px' }}>
-                <img 
-                  src="./chmsu_logo.png" 
-                  alt="Seal" 
-                  style={{ width: '56px', height: '56px', margin: '0 auto 8px' }} 
+                <img
+                  src="./chmsu_logo.png"
+                  alt="Seal"
+                  style={{ width: '56px', height: '56px', margin: '0 auto 8px' }}
                 />
                 <div style={{ fontSize: '0.78rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '1px' }}>
                   Republic of the Philippines
@@ -779,29 +811,29 @@ export default function DocumentsView({
                 <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#0e8345', marginTop: '6px' }}>
                   RECORDS MANAGEMENT OFFICE • CENTRAL REPOSITORY
                 </div>
-                <div style={{ 
-                  marginTop: '10px', 
+                <div style={{
+                  marginTop: '10px',
                   display: 'inline-block',
-                  background: '#f1f5f9', 
-                  color: '#0f172a', 
-                  padding: '4px 16px', 
-                  borderRadius: '20px', 
-                  fontSize: '0.8rem', 
-                  fontWeight: 700, 
-                  letterSpacing: '0.5px' 
+                  background: '#f1f5f9',
+                  color: '#0f172a',
+                  padding: '4px 16px',
+                  borderRadius: '20px',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  letterSpacing: '0.5px'
                 }}>
                   OFFICIAL ARCHIVAL RECORDS TRANSMITTAL & INVENTORY
                 </div>
               </div>
 
               {/* Transmittal Metadata */}
-              <div style={{ 
-                display: 'grid', 
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', 
-                gap: '12px', 
-                background: '#f8fafc', 
-                padding: '14px 18px', 
-                borderRadius: '8px', 
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                gap: '12px',
+                background: '#f8fafc',
+                padding: '14px 18px',
+                borderRadius: '8px',
                 border: '1px solid #e2e8f0',
                 fontSize: '0.82rem',
                 marginBottom: '20px'
@@ -842,9 +874,9 @@ export default function DocumentsView({
                           </td>
                           <td style={{ padding: '8px 12px', color: '#64748b' }}>{doc.dateUploaded}</td>
                           <td style={{ padding: '8px 12px' }}>
-                            <span style={{ 
-                              fontSize: '0.72rem', 
-                              padding: '2px 6px', 
+                            <span style={{
+                              fontSize: '0.72rem',
+                              padding: '2px 6px',
                               borderRadius: '4px',
                               background: retention === 'Permanent' ? '#ecfdf5' : '#f1f5f9',
                               color: retention === 'Permanent' ? '#065f46' : '#475569',
@@ -889,23 +921,23 @@ export default function DocumentsView({
             </div>
 
             <div className="modal-footer" style={{ borderTop: '1px solid #e2e8f0', padding: '16px 24px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button 
-                type="button" 
+              <button
+                type="button"
                 className="btn-outline"
                 onClick={() => setIsTransmittalOpen(false)}
               >
                 Close
               </button>
-              <button 
-                type="button" 
+              <button
+                type="button"
                 className="btn-outline"
                 onClick={handleExportCSV}
                 style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
               >
                 <Download size={15} /> Export CSV
               </button>
-              <button 
-                type="button" 
+              <button
+                type="button"
                 className="btn-primary"
                 onClick={() => {
                   window.print();

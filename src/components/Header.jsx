@@ -46,7 +46,7 @@ export default function Header({
             placeholder={
               isRegistrar
                 ? "Search student ID, name, or document..."
-                : "Search documents, colleges (e.g. COE, CIT), or offices..."
+                : "Search by Control No. (e.g. RMO-2026-0001), title, or office..."
             }
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}

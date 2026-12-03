@@ -75,6 +75,8 @@ CREATE TABLE IF NOT EXISTS student_requests (
   verified_by TEXT,
   verified_document_id INTEGER,
   verified_document_ref TEXT,
+  requested_from_records INTEGER DEFAULT 0,
+  records_note TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

@@ -74,6 +74,69 @@ export function initDatabase() {
   if (!reqCols.some((c) => c.name === 'verified_document_ref')) {
     db.exec("ALTER TABLE student_requests ADD COLUMN verified_document_ref TEXT");
   }
+  if (!reqCols.some((c) => c.name === 'requested_from_records')) {
+    db.exec("ALTER TABLE student_requests ADD COLUMN requested_from_records INTEGER DEFAULT 0");
+  }
+  if (!reqCols.some((c) => c.name === 'records_note')) {
+    db.exec("ALTER TABLE student_requests ADD COLUMN records_note TEXT");
+  }
+
+  // Seed initial data before backfills so fresh DBs also get reference_no & verified links
+  const accountsCount = db.prepare('SELECT COUNT(*) as count FROM accounts').get().count;
+  if (accountsCount === 0) {
+    seedInitialData();
+  }
+
+  // Migrate to Offices-only and the 4 core document categories (Travel Orders, Policies, Memo, Manuals)
+  db.exec("DELETE FROM departments WHERE type = 'Academic'");
+  db.exec(`
+    UPDATE documents
+    SET department = 'Office of the Vice President for Academic Affairs (OVPAA)'
+    WHERE department IN (
+      'College of Engineering (COE)',
+      'College of Industrial Technology (CIT)',
+      'College of Education (COED)',
+      'College of Arts and Sciences (CAS)',
+      'College of Business Management and Accountancy (CBMA)',
+      'Graduate & Advanced Education Programs'
+    )
+  `);
+  const targetCategories = [
+    ['Travel Orders', 'Official travel orders and trip authorizations', '5-Year Administrative'],
+    ['Policies', 'University policies and issuances', 'Permanent Archival'],
+    ['Memo', 'Official memoranda and administrative circulars', '5-Year Administrative'],
+    ['Manuals', 'Guidelines and operational manuals', '5-Year Administrative']
+  ];
+  const upsertCat = db.prepare("INSERT OR IGNORE INTO categories (name, description, count, default_retention) VALUES (?, ?, 0, ?)");
+  for (const [name, desc, ret] of targetCategories) {
+    upsertCat.run(name, desc, ret);
+  }
+  db.exec("UPDATE documents SET category = 'Memo' WHERE category IN ('Reports', 'Others')");
+  db.exec("UPDATE documents SET category = 'Manuals' WHERE category = 'Forms'");
+  db.exec("UPDATE documents SET category = 'Policies' WHERE category = 'Plans'");
+  db.exec("DELETE FROM categories WHERE name NOT IN ('Travel Orders', 'Policies', 'Memo', 'Manuals')");
+
+  // Backfill reference_no on any existing documents missing it
+  const unlinkedVerified = db.prepare("SELECT id, program FROM student_requests WHERE verified = 1 AND verified_document_id IS NULL").all();
+  if (unlinkedVerified.length > 0) {
+    const updateLink = db.prepare("UPDATE student_requests SET verified_document_id = ?, verified_document_ref = ? WHERE id = ?");
+    for (const r of unlinkedVerified) {
+      const prog = (r.program || '').toLowerCase();
+      let docRow = null;
+      if (prog.includes('civil') || prog.includes('engineering')) {
+        docRow = db.prepare("SELECT id, reference_no FROM documents WHERE department LIKE '%Engineering%' LIMIT 1").get();
+      } else if (prog.includes('hospitality') || prog.includes('business')) {
+        docRow = db.prepare("SELECT id, reference_no FROM documents WHERE department LIKE '%Business%' LIMIT 1").get();
+      }
+      if (!docRow) {
+        docRow = db.prepare("SELECT id, reference_no FROM documents WHERE title LIKE '%Transcript%' OR department LIKE '%Registrar%' LIMIT 1").get()
+          || db.prepare("SELECT id, reference_no FROM documents LIMIT 1").get();
+      }
+      if (docRow) {
+        updateLink.run(docRow.id, docRow.reference_no || `RMO-2026-${String(docRow.id).padStart(4, '0')}`, r.id);
+      }
+    }
+  }
 
   // Backfill reference_no on any existing documents missing it
   const missingRefDocs = db.prepare("SELECT id, year FROM documents WHERE reference_no IS NULL OR reference_no = ''").all();
@@ -93,12 +156,6 @@ export function initDatabase() {
     insertSetting.run('public_search', 'false');
     insertSetting.run('session_timeout_min', '15');
   }
-
-  // Check if seeding is required
-  const accountsCount = db.prepare('SELECT COUNT(*) as count FROM accounts').get().count;
-  if (accountsCount === 0) {
-    seedInitialData();
-  }
 }
 
 function seedInitialData() {
@@ -112,19 +169,10 @@ function seedInitialData() {
 
   insertAccount.run('records', 'admin123', 'Records Office', 'Records Office', 'Records Office', 'Records Management', 'records@chmsu.edu.ph');
   insertAccount.run('registrar', 'registrar123', 'Registrar Office', 'Registrar', 'Registrar Office', 'Office of the Registrar', 'registrar@chmsu.edu.ph');
-  insertAccount.run('admin', 'admin123', 'Records Office', 'Records Office', 'Records Office', 'Records Management', 'records@chmsu.edu.ph');
 
-  // 2. Seed Departments
+  // 2. Seed Offices (Administrative & Support Offices only)
   const insertDept = db.prepare('INSERT INTO departments (code, name, type) VALUES (?, ?, ?)');
   const departments = [
-    // Academic Colleges (Talisay Main Campus)
-    ['COE', 'College of Engineering (COE)', 'Academic'],
-    ['CIT', 'College of Industrial Technology (CIT)', 'Academic'],
-    ['COED', 'College of Education (COED)', 'Academic'],
-    ['CAS', 'College of Arts and Sciences (CAS)', 'Academic'],
-    ['CBMA', 'College of Business Management and Accountancy (CBMA)', 'Academic'],
-    ['GRAD', 'Graduate & Advanced Education Programs', 'Academic'],
-    // Administrative & Support Offices
     ['OP', 'Office of the University President (OP)', 'Administrative'],
     ['OVPAA', 'Office of the Vice President for Academic Affairs (OVPAA)', 'Administrative'],
     ['OVPAF', 'Office of the Vice President for Administration and Finance (OVPAF)', 'Administrative'],
@@ -156,14 +204,12 @@ function seedInitialData() {
     insertDept.run(...dept);
   }
 
-  // 3. Seed Categories
-  const insertCat = db.prepare('INSERT INTO categories (name, description, count) VALUES (?, ?, ?)');
-  insertCat.run('Policies', 'University policies and issuances', 625);
-  insertCat.run('Reports', 'Annual and special reports', 502);
-  insertCat.run('Manuals', 'Guidelines and manuals', 450);
-  insertCat.run('Forms', 'Administrative and operational forms', 380);
-  insertCat.run('Plans', 'Strategic and operational plans', 300);
-  insertCat.run('Others', 'Other document types', 247);
+  // 3. Seed Categories (Travel Orders, Policies, Memo, Manuals)
+  const insertCat = db.prepare('INSERT INTO categories (name, description, count, default_retention) VALUES (?, ?, ?, ?)');
+  insertCat.run('Travel Orders', 'Official travel orders and trip authorizations', 0, '5-Year Administrative');
+  insertCat.run('Policies', 'University policies and issuances', 0, 'Permanent Archival');
+  insertCat.run('Memo', 'Official memoranda and administrative circulars', 0, '5-Year Administrative');
+  insertCat.run('Manuals', 'Guidelines and operational manuals', 0, '5-Year Administrative');
 
   // 4. Seed Documents
   const insertDoc = db.prepare(`

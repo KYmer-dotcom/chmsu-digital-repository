@@ -73,7 +73,7 @@ export default function UserGuideView() {
                   {[
                     { num: 1, title: 'System Overview', desc: 'Understanding repository architecture, Talisay campus archiving objectives, and preservation guidelines.' },
                     { num: 2, title: 'Logging In', desc: 'Single Sign-On using your official university @chmsu.edu.ph Google account or local repository credentials.' },
-                    { num: 3, title: 'User Roles and Permissions', desc: 'Explaining access levels: Administrator, Faculty Contributor, Department Reviewer, and Student Viewer.' },
+                    { num: 3, title: 'User Roles and Permissions', desc: 'Explaining access levels: Records Management Office and Office of the University Registrar.' },
                     { num: 4, title: 'Dashboard Overview', desc: 'How to monitor real-time statistics, document storage quotas, recent activities, and category breakdowns.' },
                     { num: 5, title: 'Basic Navigation', desc: 'Quick shortcuts, sidebar toggling, fuzzy search bar, and instant download actions.' },
                   ].map((item) => (

@@ -115,7 +115,8 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(400).json({ success: false, message: 'Username and password are required.' });
   }
 
-  const account = db.prepare('SELECT * FROM accounts WHERE LOWER(username) = LOWER(?)').get(username);
+  const normalizedUsername = username.trim().toLowerCase() === 'admin' ? 'records' : username.trim();
+  const account = db.prepare('SELECT * FROM accounts WHERE LOWER(username) = LOWER(?)').get(normalizedUsername);
   if (!account || account.password !== password) {
     return res.status(401).json({ success: false, message: 'Invalid institutional credentials.' });
   }
@@ -148,7 +149,8 @@ app.post('/api/auth/change-password', (req, res) => {
   if (!username || !currentPassword || !newPassword) {
     return res.status(400).json({ success: false, message: 'All password fields are required.' });
   }
-  const account = db.prepare('SELECT * FROM accounts WHERE LOWER(username) = LOWER(?)').get(username);
+  const normalizedUsername = username.trim().toLowerCase() === 'admin' ? 'records' : username.trim();
+  const account = db.prepare('SELECT * FROM accounts WHERE LOWER(username) = LOWER(?)').get(normalizedUsername);
   if (!account || account.password !== currentPassword) {
     return res.status(401).json({ success: false, message: 'Current password is incorrect.' });
   }
@@ -161,10 +163,85 @@ app.post('/api/auth/change-password', (req, res) => {
   res.json({ success: true, message: 'Password updated successfully.' });
 });
 
-// 3. Departments
+// 3. Departments CRUD (with live document counts)
 app.get('/api/departments', (req, res) => {
-  const depts = db.prepare('SELECT * FROM departments ORDER BY type, name').all();
+  const depts = db.prepare(`
+    SELECT dept.code, dept.name, dept.type, COUNT(doc.id) as count
+    FROM departments dept
+    LEFT JOIN documents doc ON doc.department = dept.name
+    GROUP BY dept.code
+    ORDER BY dept.type, dept.name
+  `).all();
   res.json(depts);
+});
+
+app.post('/api/departments', (req, res) => {
+  const { code, name, type } = req.body;
+  if (!code || !name || !type) {
+    return res.status(400).json({ success: false, message: 'Code, name, and type are required.' });
+  }
+  const cleanCode = code.trim().toUpperCase();
+  const cleanName = name.trim();
+  try {
+    db.prepare('INSERT INTO departments (code, name, type) VALUES (?, ?, ?)').run(cleanCode, cleanName, type);
+    db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
+      'DEPARTMENT_CREATED',
+      'Records Management Office',
+      `Added ${type} unit: ${cleanCode} — "${cleanName}".`
+    );
+    res.status(201).json({ success: true, department: { code: cleanCode, name: cleanName, type, count: 0 } });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+app.put('/api/departments/:code', (req, res) => {
+  const origCode = req.params.code;
+  const existing = db.prepare('SELECT * FROM departments WHERE code = ?').get(origCode);
+  if (!existing) return res.status(404).json({ success: false, message: 'Department not found.' });
+
+  const nextCode = (req.body.code ?? existing.code).trim().toUpperCase();
+  const nextName = (req.body.name ?? existing.name).trim();
+  const nextType = req.body.type ?? existing.type;
+
+  try {
+    db.prepare('UPDATE departments SET code = ?, name = ?, type = ? WHERE code = ?').run(nextCode, nextName, nextType, origCode);
+    if (nextName !== existing.name) {
+      db.prepare('UPDATE documents SET department = ? WHERE department = ?').run(nextName, existing.name);
+    }
+    const count = db.prepare('SELECT COUNT(*) as count FROM documents WHERE department = ?').get(nextName).count;
+
+    db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
+      'DEPARTMENT_UPDATED',
+      'Records Management Office',
+      `Updated department ${nextCode}: "${nextName}" (${nextType}).`
+    );
+    res.json({ success: true, department: { code: nextCode, name: nextName, type: nextType, count } });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+app.delete('/api/departments/:code', (req, res) => {
+  const code = req.params.code;
+  const existing = db.prepare('SELECT * FROM departments WHERE code = ?').get(code);
+  if (!existing) return res.status(404).json({ success: false, message: 'Department not found.' });
+
+  const docCount = db.prepare('SELECT COUNT(*) as count FROM documents WHERE department = ?').get(existing.name).count;
+  if (docCount > 0) {
+    return res.status(409).json({
+      success: false,
+      message: `Cannot delete "${existing.name}" because ${docCount} document(s) are assigned to it.`
+    });
+  }
+
+  db.prepare('DELETE FROM departments WHERE code = ?').run(code);
+  db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
+    'DEPARTMENT_DELETED',
+    'Records Management Office',
+    `Removed department ${existing.code}: "${existing.name}".`
+  );
+  res.json({ success: true, message: `Department ${code} removed.` });
 });
 
 // 4. Documents (CRUD + Real File Storage)
@@ -217,8 +294,16 @@ app.get('/api/documents/:id/file', (req, res) => {
 // Ingest new document (supports multipart FormData with file OR JSON)
 app.post('/api/documents', upload.single('file'), async (req, res) => {
   const { title, category, department, type, size, uploadedBy, description, year, retentionStatus, documentDate, confidentiality, referenceNo } = req.body;
+  const trimmedRef = (referenceNo || '').trim();
+  if (!trimmedRef) {
+    return res.status(400).json({ success: false, message: 'A unique Control Number is required.' });
+  }
   if (!title || !category || !department) {
-    return res.status(400).json({ success: false, message: 'Title, category, and department are required.' });
+    return res.status(400).json({ success: false, message: 'Title, category, and intended office are required.' });
+  }
+  const duplicateRef = db.prepare('SELECT id FROM documents WHERE LOWER(reference_no) = LOWER(?)').get(trimmedRef);
+  if (duplicateRef) {
+    return res.status(400).json({ success: false, message: `Control Number "${trimmedRef}" already exists. Each document must have a unique control number.` });
   }
 
   const dateUploaded = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -263,7 +348,7 @@ app.post('/api/documents', upload.single('file'), async (req, res) => {
   );
 
   const newDocId = Number(result.lastInsertRowid);
-  const generatedRef = (referenceNo && referenceNo.trim()) ? referenceNo.trim() : `RMO-${docYear}-${String(newDocId).padStart(4, '0')}`;
+  const generatedRef = trimmedRef;
   db.prepare('UPDATE documents SET reference_no = ? WHERE id = ?').run(generatedRef, newDocId);
 
   // Record v1 in document_versions if file attached
@@ -283,87 +368,6 @@ app.post('/api/documents', upload.single('file'), async (req, res) => {
   );
 
   res.status(201).json({ success: true, document: formatDocRow(savedRow) });
-});
-
-// Multi-file Batch Upload
-app.post('/api/documents/batch', upload.array('files', 20), async (req, res) => {
-  const files = req.files || [];
-  if (files.length === 0) {
-    return res.status(400).json({ success: false, message: 'No files selected for batch upload.' });
-  }
-
-  const { category, department, year, retentionStatus, confidentiality, uploadedBy } = req.body;
-  let customTitles = [];
-  try {
-    if (req.body.titles) customTitles = JSON.parse(req.body.titles);
-  } catch { /* ignore */ }
-
-  if (!category || !department) {
-    return res.status(400).json({ success: false, message: 'Category and department are required for batch upload.' });
-  }
-
-  const dateUploaded = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  const docYear = year || String(new Date().getFullYear());
-  let resolvedRetention = retentionStatus;
-  if (!resolvedRetention) {
-    const catRow = db.prepare('SELECT default_retention FROM categories WHERE name = ?').get(category);
-    resolvedRetention = catRow?.default_retention || '5-Year Administrative';
-  }
-
-  const createdDocs = [];
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i];
-    const ext = path.extname(file.originalname).toUpperCase().replace('.', '') || 'PDF';
-    const docType = ext.startsWith('DOC') ? 'DOCX' : ext.startsWith('XLS') ? 'XLSX' : 'PDF';
-    const rawTitle = (customTitles[i] && customTitles[i].trim())
-      ? customTitles[i].trim()
-      : path.basename(file.originalname, path.extname(file.originalname)).replace(/[_-]+/g, ' ');
-    const fileBytes = file.size;
-    const formattedSize = fileBytes >= 1024 * 1024 ? `${(fileBytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(fileBytes / 1024))} KB`;
-    const checksumSha256 = crypto.createHash('sha256').update(fs.readFileSync(file.path)).digest('hex');
-    const extractedText = await extractPdfText(file.path);
-
-    const result = db.prepare(`
-      INSERT INTO documents (title, category, department, type, date_uploaded, document_date, size, size_bytes, uploaded_by, description, year, retention_status, confidentiality, file_path, checksum_sha256, current_version, extracted_text)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-    `).run(
-      rawTitle,
-      category,
-      department,
-      docType,
-      dateUploaded,
-      dateUploaded,
-      formattedSize,
-      fileBytes,
-      uploadedBy || 'Records Officer',
-      `Batch ingested archival record (${file.originalname}).`,
-      docYear,
-      resolvedRetention,
-      confidentiality || 'Internal',
-      file.path,
-      checksumSha256,
-      extractedText
-    );
-
-    const newDocId = Number(result.lastInsertRowid);
-    const generatedRef = `RMO-${docYear}-${String(newDocId).padStart(4, '0')}`;
-    db.prepare('UPDATE documents SET reference_no = ? WHERE id = ?').run(generatedRef, newDocId);
-    db.prepare(`
-      INSERT INTO document_versions (document_id, version_number, file_path, size, size_bytes, checksum_sha256, notes, uploaded_by)
-      VALUES (?, 1, ?, ?, ?, ?, ?, ?)
-    `).run(newDocId, file.path, formattedSize, fileBytes, checksumSha256, 'Batch upload (v1)', uploadedBy || 'Records Officer');
-
-    const savedRow = db.prepare('SELECT * FROM documents WHERE id = ?').get(newDocId);
-    createdDocs.push(formatDocRow(savedRow));
-  }
-
-  db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
-    'BATCH_DOCUMENTS_INGESTED',
-    'Records Management Office',
-    `Batch archived ${createdDocs.length} file(s) for ${department} (${category}).`
-  );
-
-  res.status(201).json({ success: true, documents: createdDocs });
 });
 
 // Document Versioning Endpoints
@@ -588,7 +592,9 @@ app.get('/api/requests', (req, res) => {
     verifiedAt: r.verified_at,
     verifiedBy: r.verified_by,
     verifiedDocumentId: r.verified_document_id || null,
-    verifiedDocumentRef: r.verified_document_ref || null
+    verifiedDocumentRef: r.verified_document_ref || null,
+    requestedFromRecords: Boolean(r.requested_from_records),
+    recordsNote: r.records_note || ''
   }));
   res.json(formatted);
 });
@@ -648,6 +654,17 @@ app.post('/api/requests', (req, res) => {
 app.put('/api/requests/:id/status', (req, res) => {
   const id = req.params.id;
   const { status, verified, verifiedAt, verifiedBy, verifiedDocumentId, verifiedDocumentRef } = req.body;
+  const existing = db.prepare('SELECT * FROM student_requests WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ success: false, message: 'Request not found.' });
+
+  const isTargetReadyOrReleased = status === 'Ready for Release' || status === 'Released';
+  const isApproved = existing.verified === 1 || Boolean(verified);
+  if (isTargetReadyOrReleased && !isApproved) {
+    return res.status(400).json({
+      success: false,
+      message: 'Request must be verified against an archived record before it can be marked Ready for Release or Released.'
+    });
+  }
 
   if (verified !== undefined) {
     db.prepare(`
@@ -666,6 +683,122 @@ app.put('/api/requests/:id/status', (req, res) => {
   );
 
   res.json({ success: true, message: `Request ${id} updated to ${status}.` });
+});
+
+// Registrar submits request to Records Office for review & approval (locks request until approved)
+app.put('/api/requests/:id/request-records', (req, res) => {
+  const id = req.params.id;
+  const existing = db.prepare('SELECT * FROM student_requests WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ success: false, message: 'Request not found.' });
+
+  const note = req.body?.recordsNote || `Requested review & archival copy for ${existing.student_name} (${existing.document_type})`;
+  const candidateDocId = req.body?.candidateDocumentId ? Number(req.body.candidateDocumentId) : null;
+  let candidateDocRef = null;
+  if (candidateDocId) {
+    const docRow = db.prepare('SELECT id, reference_no, year FROM documents WHERE id = ?').get(candidateDocId);
+    if (docRow) {
+      candidateDocRef = docRow.reference_no || `RMO-${docRow.year || '2026'}-${String(docRow.id).padStart(4, '0')}`;
+    }
+  }
+
+  db.prepare(`
+    UPDATE student_requests
+    SET status = 'Processing',
+        verified = 0,
+        requested_from_records = 1,
+        records_note = ?,
+        verified_document_id = COALESCE(?, verified_document_id),
+        verified_document_ref = COALESCE(?, verified_document_ref)
+    WHERE id = ?
+  `).run(note, candidateDocId, candidateDocRef, id);
+
+  db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
+    'REQUESTED_FROM_RECORDS',
+    'Office of the Registrar',
+    `Submitted ${id} (${existing.student_name}) to Records Office for review and approval.${candidateDocRef ? ` Suggested record: ${candidateDocRef}.` : ''}`
+  );
+
+  res.json({ success: true, message: `Request ${id} locked and sent to Records Management Office for approval.` });
+});
+
+// Records Office fulfills a Registrar document request (upload new file OR link existing document)
+app.post('/api/requests/:id/fulfill', upload.single('file'), async (req, res) => {
+  const id = req.params.id;
+  const existingReq = db.prepare('SELECT * FROM student_requests WHERE id = ?').get(id);
+  if (!existingReq) return res.status(404).json({ success: false, message: 'Request not found.' });
+
+  let linkedDoc = null;
+
+  if (req.body.documentId) {
+    const docRow = db.prepare('SELECT * FROM documents WHERE id = ?').get(Number(req.body.documentId));
+    if (!docRow) return res.status(404).json({ success: false, message: 'Selected document not found.' });
+    linkedDoc = formatDocRow(docRow);
+  } else {
+    const title = (req.body.title || `${existingReq.documentType} — ${existingReq.studentName}`).trim();
+    const category = req.body.category || 'Reports';
+    const department = req.body.department || 'Office of the University Registrar';
+    const docYear = req.body.year || String(new Date().getFullYear());
+    const dateUploaded = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    const fileBytes = req.file ? req.file.size : 0;
+    const formattedSize = req.file
+      ? (fileBytes >= 1024 * 1024 ? `${(fileBytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(fileBytes / 1024))} KB`)
+      : '1.2 MB';
+    const filePath = req.file ? req.file.path : null;
+    const checksumSha256 = filePath ? crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex') : null;
+    const extractedText = filePath ? await extractPdfText(filePath) : '';
+
+    const result = db.prepare(`
+      INSERT INTO documents (title, category, department, type, date_uploaded, document_date, size, size_bytes, uploaded_by, description, year, retention_status, confidentiality, file_path, checksum_sha256, current_version, extracted_text)
+      VALUES (?, ?, ?, 'PDF', ?, ?, ?, ?, 'Records Officer', ?, ?, 'Permanent Archival', 'Internal', ?, ?, 1, ?)
+    `).run(
+      title,
+      category,
+      department,
+      dateUploaded,
+      dateUploaded,
+      formattedSize,
+      fileBytes,
+      `Fulfilled for Registrar Request ${id} (${existingReq.studentName} • ${existingReq.studentId}).`,
+      docYear,
+      filePath,
+      checksumSha256,
+      extractedText
+    );
+
+    const newDocId = Number(result.lastInsertRowid);
+    const generatedRef = `RMO-${docYear}-${String(newDocId).padStart(4, '0')}`;
+    db.prepare('UPDATE documents SET reference_no = ? WHERE id = ?').run(generatedRef, newDocId);
+    if (filePath) {
+      db.prepare(`
+        INSERT INTO document_versions (document_id, version_number, file_path, size, size_bytes, checksum_sha256, notes, uploaded_by)
+        VALUES (?, 1, ?, ?, ?, ?, ?, 'Records Officer')
+      `).run(newDocId, filePath, formattedSize, fileBytes, checksumSha256, `Uploaded to fulfill ${id}`);
+    }
+    linkedDoc = formatDocRow(db.prepare('SELECT * FROM documents WHERE id = ?').get(newDocId));
+  }
+
+  const todayLabel = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const nextStatus = existingReq.status === 'Released' ? 'Released' : 'Ready for Release';
+  db.prepare(`
+    UPDATE student_requests
+    SET status = ?,
+        requested_from_records = 0,
+        verified = 1,
+        verified_at = ?,
+        verified_by = 'Records Management Office → Registrar',
+        verified_document_id = ?,
+        verified_document_ref = ?,
+        records_note = ?
+    WHERE id = ?
+  `).run(nextStatus, todayLabel, linkedDoc.id, linkedDoc.referenceNo, `Approved & fulfilled with ${linkedDoc.referenceNo}`, id);
+
+  db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
+    'RECORDS_FULFILLED_REQUEST',
+    'Records Management Office',
+    `Fulfilled Registrar request ${id} with ${linkedDoc.referenceNo} ("${linkedDoc.title}").`
+  );
+
+  res.json({ success: true, document: linkedDoc, requestId: id });
 });
 
 app.put('/api/requests/:id', (req, res) => {

@@ -58,9 +58,16 @@ export default function DashboardView({
   // Live Registrar Metrics
   const pendingCount = studentRequests.filter((r) => r.status === 'Pending').length;
   const processingCount = studentRequests.filter((r) => r.status === 'Processing').length;
+  const readyCount = studentRequests.filter((r) => r.status === 'Ready for Release').length;
   const releasedCount = studentRequests.filter((r) => r.status === 'Released').length;
 
-  // Live Registrar Request Distribution
+  // Live Registrar Request Distribution (fixed color map)
+  const REQ_TYPE_COLORS = {
+    'TOR': '#0e8345',
+    'Good Moral': '#0284c7',
+    'Grades Cert.': '#8b5cf6',
+    'Other Certs': '#f59e0b'
+  };
   const reqTypeCounts = studentRequests.reduce((acc, r) => {
     const label = r.documentType?.includes('TOR') ? 'TOR'
       : r.documentType?.includes('Good Moral') ? 'Good Moral'
@@ -69,11 +76,10 @@ export default function DashboardView({
     acc[label] = (acc[label] || 0) + 1;
     return acc;
   }, {});
-  const reqColors = ['#0e8345', '#0284c7', '#8b5cf6', '#f59e0b'];
-  const liveRequestDistribution = Object.entries(reqTypeCounts).map(([name, count], idx) => ({
+  const liveRequestDistribution = Object.entries(reqTypeCounts).map(([name, count]) => ({
     name,
     percentage: studentRequests.length ? Math.round((count / studentRequests.length) * 100) : 0,
-    color: reqColors[idx % reqColors.length]
+    color: REQ_TYPE_COLORS[name] || '#64748b'
   }));
 
   // Live Records Office Storage & Distribution
@@ -132,35 +138,17 @@ export default function DashboardView({
   if (isRegistrar) {
     return (
       <div className="page-content">
-        <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="page-header">
           <div>
             <h2 className="page-title">Registrar Requests Dashboard</h2>
             <p className="page-subtitle">
               Office of the University Registrar • Live student document processing & release center
             </p>
           </div>
-          <button 
-            className="btn-primary"
-            onClick={() => onNavigate('requests')}
-            style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-          >
-            <PlusCircle size={17} />
-            <span>Open Request Pipeline</span>
-          </button>
         </div>
 
-        {/* 4 Registrar KPIs */}
+        {/* 4 Registrar KPIs (Pending + In Review + Ready + Released = Total) */}
         <div className="stat-cards-grid">
-          <div className="stat-card">
-            <div className="stat-icon-wrapper blue">
-              <FileText size={24} />
-            </div>
-            <div className="stat-info">
-              <div className="stat-value">{studentRequests.length}</div>
-              <div className="stat-label">Total Student Requests</div>
-            </div>
-          </div>
-
           <div className="stat-card">
             <div className="stat-icon-wrapper yellow">
               <Clock size={24} />
@@ -172,12 +160,22 @@ export default function DashboardView({
           </div>
 
           <div className="stat-card">
-            <div className="stat-icon-wrapper purple">
+            <div className="stat-icon-wrapper blue">
               <Layers size={24} />
             </div>
             <div className="stat-info">
               <div className="stat-value">{processingCount}</div>
-              <div className="stat-label">In Review / Processing</div>
+              <div className="stat-label">In Review</div>
+            </div>
+          </div>
+
+          <div className="stat-card">
+            <div className="stat-icon-wrapper purple">
+              <Printer size={24} />
+            </div>
+            <div className="stat-info">
+              <div className="stat-value">{readyCount}</div>
+              <div className="stat-label">Ready for Release</div>
             </div>
           </div>
 
@@ -187,7 +185,7 @@ export default function DashboardView({
             </div>
             <div className="stat-info">
               <div className="stat-value">{releasedCount}</div>
-              <div className="stat-label">Released to Students</div>
+              <div className="stat-label">Released ({studentRequests.length} Total)</div>
             </div>
           </div>
         </div>
@@ -200,7 +198,7 @@ export default function DashboardView({
               <div>
                 <h3 className="card-title">Recent Document Requests</h3>
                 <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: '#64748b' }}>
-                  Latest requests filed by CHMSU students
+                  Latest requests filed by CHMSU students and alumni
                 </p>
               </div>
               <span 
@@ -216,7 +214,7 @@ export default function DashboardView({
                 <thead>
                   <tr>
                     <th>Claim ID</th>
-                    <th>Student Name</th>
+                    <th>Requester</th>
                     <th>Document</th>
                     <th>Date Filed</th>
                     <th>Status</th>
@@ -257,41 +255,13 @@ export default function DashboardView({
             </div>
           </div>
 
-          {/* Right Column: Request Breakdown Donut + Quick Office Actions */}
+          {/* Right Column: Request Breakdown Donut */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             <div className="card">
               <div className="card-header">
                 <h3 className="card-title">Requests by Document</h3>
               </div>
               <DonutChart data={liveRequestDistribution} totalLabel={String(studentRequests.length)} subLabel="Requests" />
-            </div>
-
-            {/* Quick Action Box */}
-            <div className="card" style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-              <h4 style={{ margin: '0 0 8px', fontSize: '0.9rem', color: '#0f172a' }}>
-                Registrar Quick Tools
-              </h4>
-              <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '0 0 14px' }}>
-                Need to verify university student records or print an acknowledgment slip?
-              </p>
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button 
-                  className="btn-outline"
-                  onClick={() => onNavigate('documents')}
-                  style={{ flex: 1, fontSize: '0.82rem', padding: '8px' }}
-                >
-                  <Search size={14} style={{ display: 'inline', marginRight: '4px' }} />
-                  Search Archive
-                </button>
-                <button 
-                  className="btn-primary"
-                  onClick={() => onNavigate('requests')}
-                  style={{ flex: 1, fontSize: '0.82rem', padding: '8px' }}
-                >
-                  <PlusCircle size={14} style={{ display: 'inline', marginRight: '4px' }} />
-                  New Request
-                </button>
-              </div>
             </div>
           </div>
         </div>

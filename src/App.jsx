@@ -26,8 +26,9 @@ export default function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [docCategoryFilter, setDocCategoryFilter] = useState('All');
+  const [docDepartmentFilter, setDocDepartmentFilter] = useState('All');
   const [isDbConnected, setIsDbConnected] = useState(false);
-  
+
   // Live Database State (loaded from SQLite via Express REST API)
   const [documents, setDocuments] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -136,6 +137,14 @@ export default function App() {
     }
   };
 
+  const handleRequestFromRecords = async (id, recordsNote, candidateDocumentId = null) => {
+    const res = await api.requestFromRecords(id, recordsNote, candidateDocumentId);
+    if (res.success) {
+      await refreshAllFromDatabase();
+    }
+    return res;
+  };
+
   // Toast notifications
   const [toastMessage, setToastMessage] = useState(null);
 
@@ -160,20 +169,10 @@ export default function App() {
       const dbCats = await api.getCategories();
       if (dbCats) setCategories(dbCats);
       refreshAuditLogs();
+      setCurrentView('documents');
+      return true;
     }
-    setCurrentView('documents');
-  };
-
-  const handleBatchUploadSuccess = async (files, sharedMeta, titles) => {
-    const res = await api.createBatchDocuments(files, sharedMeta, titles);
-    if (res.success && res.documents) {
-      setDocuments((prev) => [...res.documents.reverse(), ...prev]);
-      const dbCats = await api.getCategories();
-      if (dbCats) setCategories(dbCats);
-      refreshAuditLogs();
-    }
-    setCurrentView('documents');
-    return res;
+    return false;
   };
 
   const handleUpdateDocument = async (id, updatedFields) => {
@@ -246,6 +245,32 @@ export default function App() {
     return res;
   };
 
+  const handleAddDepartment = async (deptData) => {
+    const res = await api.createDepartment(deptData);
+    if (res.success && res.department) {
+      setDepartments((prev) => [...prev, res.department]);
+      refreshAuditLogs();
+    }
+    return res;
+  };
+
+  const handleUpdateDepartment = async (origCode, deptData) => {
+    const res = await api.updateDepartment(origCode, deptData);
+    if (res.success && res.department) {
+      await refreshAllFromDatabase();
+    }
+    return res;
+  };
+
+  const handleDeleteDepartment = async (code) => {
+    const res = await api.deleteDepartment(code);
+    if (res.ok) {
+      setDepartments((prev) => prev.filter((d) => d.code !== code));
+      refreshAuditLogs();
+    }
+    return res;
+  };
+
   const handleSaveSettings = async (newSettings) => {
     const res = await api.saveSettings(newSettings);
     if (res.success && res.settings) {
@@ -265,6 +290,7 @@ export default function App() {
     if (user) setCurrentUser(user);
     setIsAuthenticated(true);
     setCurrentView('dashboard');
+    refreshAllFromDatabase();
     showToast(`Welcome back, ${user?.name || user?.username || 'Admin'}!`);
   };
 
@@ -279,14 +305,15 @@ export default function App() {
     setCurrentUser(targetUser);
     localStorage.setItem('chmsu_current_session', JSON.stringify(targetUser));
     setCurrentView('dashboard');
+    refreshAllFromDatabase();
     showToast(`Switched workspace to ${targetUser.name}`);
   };
 
   // If user is on the Login Screen
   if (!isAuthenticated) {
     return (
-      <LoginView 
-        onLoginSuccess={handleLoginSuccess} 
+      <LoginView
+        onLoginSuccess={handleLoginSuccess}
       />
     );
   }
@@ -302,7 +329,7 @@ export default function App() {
       )}
 
       {/* Document Details Modal */}
-      <DocumentModal 
+      <DocumentModal
         doc={selectedDocForModal}
         currentUser={currentUser}
         onClose={() => setSelectedDocForModal(null)}
@@ -318,7 +345,7 @@ export default function App() {
       />
 
       {/* Main Sidebar */}
-      <Sidebar 
+      <Sidebar
         currentUser={currentUser}
         currentView={currentView}
         setCurrentView={setCurrentView}
@@ -328,7 +355,7 @@ export default function App() {
 
       {/* Main Workspace */}
       <div className="main-wrapper">
-        <Header 
+        <Header
           toggleSidebar={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
           onSearch={handleGlobalSearch}
           searchQuery={searchQuery}
@@ -342,7 +369,7 @@ export default function App() {
 
         <main style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
           {currentView === 'dashboard' && (
-            <DashboardView 
+            <DashboardView
               currentUser={currentUser}
               documents={documents}
               categories={categories}
@@ -355,24 +382,26 @@ export default function App() {
           )}
 
           {currentView === 'requests' && (
-            <StudentRequestsView 
+            <StudentRequestsView
               requests={studentRequests}
-              documents={documents}
+              documents={currentUser?.role === 'Registrar' ? documents.filter((d) => d.confidentiality === 'Public') : documents}
               onUpdateRequestStatus={handleUpdateRequestStatus}
               onAddRequest={handleAddRequest}
               onUpdateRequest={handleUpdateRequest}
               onDeleteRequest={handleDeleteRequest}
+              onSelectDocument={setSelectedDocForModal}
               showToast={showToast}
             />
           )}
 
           {currentView === 'documents' && (
-            <DocumentsView 
+            <DocumentsView
               currentUser={currentUser}
-              documents={documents}
+              documents={currentUser?.role === 'Registrar' ? documents.filter((d) => d.confidentiality === 'Public') : documents}
               departments={departments}
               categories={categories}
               initialCategoryFilter={docCategoryFilter}
+              initialDepartmentFilter={docDepartmentFilter}
               onNavigate={setCurrentView}
               onSelectDocument={setSelectedDocForModal}
               onUpdateDocument={handleUpdateDocument}
@@ -384,35 +413,49 @@ export default function App() {
           )}
 
           {currentView === 'upload' && (
-            <UploadWizardView 
+            <UploadWizardView
               departments={departments}
               categories={categories}
               documents={documents}
+              currentUser={currentUser}
               onCancel={() => setCurrentView('documents')}
               onUploadSuccess={handleUploadSuccess}
-              onBatchUploadSuccess={handleBatchUploadSuccess}
               showToast={showToast}
             />
           )}
 
           {currentView === 'search' && (
-            <SearchResultsView 
+            <SearchResultsView
               query={searchQuery}
               onSearch={handleGlobalSearch}
-              documents={documents}
+              currentUser={currentUser}
+              studentRequests={studentRequests}
+              documents={currentUser?.role === 'Registrar' ? documents.filter((d) => d.confidentiality === 'Public') : documents}
+              departments={departments}
+              onNavigate={setCurrentView}
               onSelectDocument={setSelectedDocForModal}
               showToast={showToast}
             />
           )}
 
           {currentView === 'categories' && (
-            <CategoriesView 
+            <CategoriesView
               categories={categories}
+              departments={departments}
               onAddCategory={handleAddCategory}
               onUpdateCategory={handleUpdateCategory}
               onDeleteCategory={handleDeleteCategory}
+              onAddDepartment={handleAddDepartment}
+              onUpdateDepartment={handleUpdateDepartment}
+              onDeleteDepartment={handleDeleteDepartment}
               onSelectCategoryFilter={(catName) => {
+                setDocDepartmentFilter('All');
                 setDocCategoryFilter(catName);
+                setCurrentView('documents');
+              }}
+              onSelectDepartmentFilter={(deptName) => {
+                setDocCategoryFilter('All');
+                setDocDepartmentFilter(deptName);
                 setCurrentView('documents');
               }}
               showToast={showToast}
@@ -420,7 +463,7 @@ export default function App() {
           )}
 
           {currentView === 'backup' && (
-            <BackupRecoveryView 
+            <BackupRecoveryView
               documents={documents}
               categories={categories}
               backups={backups}
@@ -431,7 +474,7 @@ export default function App() {
           )}
 
           {currentView === 'audit' && (
-            <AuditLogsView 
+            <AuditLogsView
               auditLogs={auditLogs}
               onRefreshLogs={refreshAuditLogs}
             />
@@ -442,12 +485,12 @@ export default function App() {
           )}
 
           {currentView === 'reports' && (
-            <ReportsView 
+            <ReportsView
               currentUser={currentUser}
               studentRequests={studentRequests}
               documents={documents}
               settings={settings}
-              showToast={showToast} 
+              showToast={showToast}
             />
           )}
 
@@ -456,11 +499,11 @@ export default function App() {
           )}
 
           {currentView === 'settings' && (
-            <SettingsView 
+            <SettingsView
               currentUser={currentUser}
               settings={settings}
               onSaveSettings={handleSaveSettings}
-              showToast={showToast} 
+              showToast={showToast}
             />
           )}
         </main>

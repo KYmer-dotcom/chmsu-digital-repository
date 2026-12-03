@@ -45,7 +45,7 @@ export const api = {
     }
   },
 
-  // Departments
+  // Departments CRUD
   async getDepartments() {
     try {
       const res = await fetch(`${API_BASE}/departments`, { signal: AbortSignal.timeout(2000) });
@@ -54,6 +54,42 @@ export const api = {
       console.warn('API getDepartments failed.');
     }
     return null;
+  },
+
+  async createDepartment(deptData) {
+    try {
+      const res = await fetch(`${API_BASE}/departments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(deptData)
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Failed to create department.' };
+    }
+  },
+
+  async updateDepartment(code, deptData) {
+    try {
+      const res = await fetch(`${API_BASE}/departments/${encodeURIComponent(code)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(deptData)
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Failed to update department.' };
+    }
+  },
+
+  async deleteDepartment(code) {
+    try {
+      const res = await fetch(`${API_BASE}/departments/${encodeURIComponent(code)}`, { method: 'DELETE' });
+      const data = await res.json();
+      return { ok: res.ok, message: data.message };
+    } catch (e) {
+      return { ok: false, message: 'Failed to delete department.' };
+    }
   },
 
   // Documents CRUD (supports FormData for real file upload OR JSON)
@@ -269,6 +305,46 @@ export const api = {
       console.warn('API deleteStudentRequest failed.');
     }
     return false;
+  },
+
+  async requestFromRecords(id, recordsNote, candidateDocumentId = null) {
+    try {
+      const res = await fetch(`${API_BASE}/requests/${id}/request-records`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recordsNote, candidateDocumentId })
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Failed to send request to Records Office.' };
+    }
+  },
+
+  async fulfillRegistrarRequest(id, payload) {
+    try {
+      let res;
+      if (payload.file) {
+        const formData = new FormData();
+        formData.append('file', payload.file);
+        if (payload.title) formData.append('title', payload.title);
+        if (payload.category) formData.append('category', payload.category);
+        if (payload.department) formData.append('department', payload.department);
+        if (payload.year) formData.append('year', payload.year);
+        res = await fetch(`${API_BASE}/requests/${id}/fulfill`, {
+          method: 'POST',
+          body: formData
+        });
+      } else {
+        res = await fetch(`${API_BASE}/requests/${id}/fulfill`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ documentId: payload.documentId })
+        });
+      }
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Failed to fulfill request.' };
+    }
   },
 
   // Categories CRUD

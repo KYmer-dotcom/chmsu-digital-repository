@@ -22,15 +22,15 @@ export default function Sidebar({
 }) {
   const isRegistrar = currentUser?.role === 'Registrar';
 
-  // Registrar Items (Student Request focus)
+  // Registrar Items (Document Request focus for students & alumni)
   const registrarItems = [
     { id: 'dashboard', label: 'Requests Dashboard', icon: LayoutDashboard },
-    { id: 'requests', label: 'Student Requests', icon: ClipboardList },
+    { id: 'requests', label: 'Document Requests', icon: ClipboardList },
     { id: 'documents', label: 'Archived Records', icon: FileText },
     { id: 'reports', label: 'Release Reports', icon: BarChart3 },
   ];
 
-  // Records Office Items (Storage, Backups, and Ingestion focus)
+  // Records Office Items (Institutional Storage, Backups, and Ingestion focus)
   const recordsItems = [
     { id: 'dashboard', label: 'Storage Dashboard', icon: LayoutDashboard },
     { id: 'documents', label: 'Repository Files', icon: FileText },
@@ -74,7 +74,16 @@ export default function Sidebar({
               title={isCollapsed ? item.label : undefined}
             >
               <Icon size={19} />
-              {!isCollapsed && <span>{item.label}</span>}
+              {!isCollapsed && (
+                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 1 }}>
+                  <span>{item.label}</span>
+                  {item.badge > 0 && (
+                    <span style={{ background: '#f59e0b', color: '#ffffff', fontSize: '0.7rem', fontWeight: 700, padding: '1px 7px', borderRadius: '10px' }}>
+                      {item.badge}
+                    </span>
+                  )}
+                </span>
+              )}
             </button>
           );
         })}

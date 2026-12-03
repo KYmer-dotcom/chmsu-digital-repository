@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
   TrendingUp,
   Download,
@@ -94,6 +95,12 @@ export default function ReportsView({
       .map(([program, count], idx) => ({ program, count, color: progColors[idx % progColors.length] }));
     const maxProgCount = Math.max(1, ...programDemand.map(p => p.count));
 
+    const REQ_TYPE_COLORS = {
+      'TOR': '#0e8345',
+      'Good Moral': '#0284c7',
+      'Grades Cert.': '#8b5cf6',
+      'Other Certs': '#f59e0b'
+    };
     const reqTypeCounts = studentRequests.reduce((acc, r) => {
       const label = r.documentType?.includes('TOR') ? 'TOR'
         : r.documentType?.includes('Good Moral') ? 'Good Moral'
@@ -102,10 +109,10 @@ export default function ReportsView({
       acc[label] = (acc[label] || 0) + 1;
       return acc;
     }, {});
-    const liveRequestDistribution = Object.entries(reqTypeCounts).map(([name, count], idx) => ({
+    const liveRequestDistribution = Object.entries(reqTypeCounts).map(([name, count]) => ({
       name,
       percentage: totalRequests ? Math.round((count / totalRequests) * 100) : 0,
-      color: progColors[idx % progColors.length]
+      color: REQ_TYPE_COLORS[name] || '#64748b'
     }));
 
     return (
@@ -172,7 +179,7 @@ export default function ReportsView({
                     <span style={{ color: '#64748b', fontWeight: 600 }}>{item.count} {item.count === 1 ? 'request' : 'requests'}</span>
                   </div>
                   <div style={{ width: '100%', height: '8px', background: '#f1f5f9', borderRadius: '4px', overflow: 'hidden' }}>
-                    <div style={{ width: `${(item.count / maxProgCount) * 100}%`, height: '100%', background: item.color, borderRadius: '4px' }}></div>
+                    <div style={{ width: `${totalRequests ? Math.round((item.count / totalRequests) * 100) : 0}%`, height: '100%', background: item.color, borderRadius: '4px' }}></div>
                   </div>
                 </div>
               ))}
@@ -212,8 +219,13 @@ export default function ReportsView({
                     <td>{req.documentType}</td>
                     <td style={{ color: '#64748b' }}>{req.dateFiled}</td>
                     <td>
-                      <span className={`req-badge ${req.status === 'Released' ? 'badge-released' : req.status === 'Ready for Release' ? 'badge-ready' : 'badge-processing'}`}>
-                        {req.status}
+                      <span className={`req-badge ${
+                        req.status === 'Released' ? 'badge-released' :
+                        req.status === 'Ready for Release' ? 'badge-ready' :
+                        req.status === 'Pending' ? 'badge-pending' :
+                        'badge-processing'
+                      }`}>
+                        {req.status === 'Processing' ? 'In Review' : req.status}
                       </span>
                     </td>
                   </tr>
@@ -232,28 +244,46 @@ export default function ReportsView({
   const availableYears = [...new Set(documents.map((d) => d.year).filter(Boolean))].sort().reverse();
   const filteredDocs = selectedYear === 'All' ? documents : documents.filter((d) => d.year === selectedYear);
 
-  const handleExportRecordsCSV = () => {
-    const headers = ["Ref No.", "Title", "Category", "Department", "Type", "Date Uploaded", "Size", "Author", "Retention"];
-    const rows = filteredDocs.map(d => [
-      d.referenceNo || `RMO-${d.year}-${String(d.id).padStart(4, '0')}`,
-      `"${d.title.replace(/"/g, '""')}"`,
-      d.category,
-      `"${(d.department || 'Records Office').replace(/"/g, '""')}"`,
-      d.type,
-      d.dateUploaded,
-      d.size,
-      `"${d.uploadedBy || 'Archivist'}"`,
-      d.retentionStatus || '5-Year Administrative'
-    ]);
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `chmsu_archival_analytics_${selectedYear}_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    showToast(`Exported ${filteredDocs.length} repository holdings to CSV!`);
+  const handleExportReport = () => {
+    const headers = [
+      'Control No.',
+      'Document Title',
+      'Category',
+      'Intended Office',
+      'File Type',
+      'Date Uploaded',
+      'Size',
+      'Uploaded By',
+      'NAP Retention',
+      'Confidentiality'
+    ];
+    const rows = filteredDocs.map((d) => ({
+      'Control No.': d.referenceNo || `RMO-${d.year || '2026'}-${String(d.id).padStart(4, '0')}`,
+      'Document Title': d.title,
+      'Category': d.category,
+      'Intended Office': d.department || 'Records Management Office',
+      'File Type': d.type,
+      'Date Uploaded': d.dateUploaded,
+      'Size': d.size,
+      'Uploaded By': d.uploadedBy || 'Records Officer',
+      'NAP Retention': d.retentionStatus || '5-Year Administrative',
+      'Confidentiality': d.confidentiality || 'Internal'
+    }));
+
+    const worksheet = XLSX.utils.json_to_sheet(rows, { header: headers });
+    worksheet['!cols'] = headers.map((header) => {
+      const maxCellLen = rows.reduce((max, row) => Math.max(max, String(row[header] ?? '').length), header.length);
+      return { wch: Math.min(Math.max(maxCellLen + 4, 12), 70) };
+    });
+    if (rows.length > 0) {
+      worksheet['!autofilter'] = {
+        ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: headers.length - 1 } })
+      };
+    }
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Archival Report');
+    XLSX.writeFile(workbook, `chmsu_archival_report_${selectedYear}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    showToast(`Exported ${filteredDocs.length} record(s) to Excel (.xlsx)!`);
   };
 
   // Group live holdings by College / Office
@@ -326,10 +356,10 @@ export default function ReportsView({
 
           <button
             className="btn-primary"
-            onClick={handleExportRecordsCSV}
+            onClick={handleExportReport}
             style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
           >
-            <Download size={16} /> Export Holdings Report
+            <Download size={16} /> Export Report
           </button>
         </div>
       </div>
@@ -372,9 +402,9 @@ export default function ReportsView({
       {/* Main Charts Grid */}
       <div className="dashboard-grid" style={{ marginBottom: '24px' }}>
         <div className="card">
-          <h3 className="card-title" style={{ marginBottom: '6px' }}>Archival Holdings by Talisay College / Unit</h3>
+          <h3 className="card-title" style={{ marginBottom: '6px' }}>Archival Holdings by CHMSU Office</h3>
           <p style={{ fontSize: '0.82rem', color: '#64748b', marginBottom: '18px' }}>
-            Live document counts across submitting academic and administrative offices
+            Live document counts across CHMSU offices
           </p>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -429,7 +459,7 @@ export default function ReportsView({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Ref No.</th>
+                <th>Control No.</th>
                 <th>Document Title</th>
                 <th>Retention Rule</th>
                 <th>Filed Year</th>
@@ -474,9 +504,9 @@ export default function ReportsView({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Ref No.</th>
+                <th>Control No.</th>
                 <th>Title</th>
-                <th>Originating College / Office</th>
+                <th>Intended Office</th>
                 <th>Category</th>
                 <th>Date Uploaded</th>
                 <th>Archivist</th>
