@@ -16,9 +16,7 @@ import {
   Unlock,
   PauseCircle,
   CheckCircle2,
-  AlertTriangle,
-  History,
-  Upload
+  AlertTriangle
 } from 'lucide-react';
 import { api, API_BASE } from '../services/api';
 
@@ -28,49 +26,20 @@ export default function DocumentModal({
   onClose,
   onToggleLock,
   onToggleHold,
-  onDocumentUpdated,
   onRefreshAuditLogs,
   showToast
 }) {
-  const [activeTab, setActiveTab] = useState('metadata'); // 'metadata' | 'document' | 'versions'
+  const [activeTab, setActiveTab] = useState('metadata'); // 'metadata' | 'document'
   const [integrityResult, setIntegrityResult] = useState(null);
   const [verifying, setVerifying] = useState(false);
-  const [versions, setVersions] = useState([]);
-  const [versionFile, setVersionFile] = useState(null);
-  const [versionNotes, setVersionNotes] = useState('');
-  const [uploadingVersion, setUploadingVersion] = useState(false);
 
   useEffect(() => {
     setIntegrityResult(null);
     setActiveTab('metadata');
-    if (doc?.id) {
-      api.getDocumentVersions(doc.id).then((list) => setVersions(list || []));
-    }
   }, [doc?.id]);
 
   if (!doc) return null;
   const isRegistrar = currentUser?.role === 'Registrar';
-
-  const handleUploadNewVersion = async (e) => {
-    e.preventDefault();
-    if (!versionFile) {
-      showToast('Please select a file for the new version.');
-      return;
-    }
-    setUploadingVersion(true);
-    const res = await api.uploadDocumentVersion(doc.id, versionFile, versionNotes.trim(), currentUser?.name || 'Records Officer');
-    setUploadingVersion(false);
-    if (res.success && res.document) {
-      setVersionFile(null);
-      setVersionNotes('');
-      const updatedVersions = await api.getDocumentVersions(doc.id);
-      setVersions(updatedVersions || []);
-      if (onDocumentUpdated) onDocumentUpdated(res.document);
-      showToast(`Uploaded v${res.document.currentVersion} successfully!`);
-    } else {
-      showToast(res.message || 'Could not upload new version.');
-    }
-  };
 
   const handleVerifyIntegrity = async () => {
     setVerifying(true);
@@ -148,24 +117,6 @@ export default function DocumentModal({
             }}
           >
             <Eye size={15} /> Official Document View
-          </button>
-          <button
-            onClick={() => setActiveTab('versions')}
-            style={{
-              padding: '10px 16px',
-              border: 'none',
-              background: 'transparent',
-              fontSize: '0.84rem',
-              fontWeight: 600,
-              color: activeTab === 'versions' ? '#0e8345' : '#64748b',
-              borderBottom: activeTab === 'versions' ? '2px solid #0e8345' : '2px solid transparent',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px'
-            }}
-          >
-            <History size={15} /> Versions (v{doc.currentVersion || 1})
           </button>
         </div>
 
@@ -434,89 +385,6 @@ export default function DocumentModal({
               </div>
             </div>
           ) : null}
-
-          {/* Tab 3: Document Version History */}
-          {activeTab === 'versions' && (
-            <div>
-              {!isRegistrar && (
-                <form
-                  onSubmit={handleUploadNewVersion}
-                  style={{ marginBottom: '18px', padding: '14px 16px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}
-                >
-                  <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Upload size={15} color="#0e8345" /> Upload New File Revision (v{(doc.currentVersion || 1) + 1})
-                  </div>
-                  {doc.isLocked ? (
-                    <div style={{ fontSize: '0.8rem', color: '#b45309' }}>
-                      This record is locked as an official archive. Unlock it first before uploading a new version.
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      <input
-                        type="file"
-                        accept=".pdf,.docx,.doc,.xlsx,.xls"
-                        onChange={(e) => setVersionFile(e.target.files?.[0] || null)}
-                        style={{ fontSize: '0.82rem' }}
-                      />
-                      <div style={{ display: 'flex', gap: '8px' }}>
-                        <input
-                          type="text"
-                          className="form-input"
-                          placeholder="Revision notes (e.g. Updated 2026 curriculum)"
-                          value={versionNotes}
-                          onChange={(e) => setVersionNotes(e.target.value)}
-                          style={{ flex: 1 }}
-                        />
-                        <button type="submit" className="btn-primary" disabled={uploadingVersion} style={{ whiteSpace: 'nowrap' }}>
-                          {uploadingVersion ? 'Uploading...' : 'Upload Version'}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </form>
-              )}
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {versions.length === 0 ? (
-                  <div style={{ padding: '24px', textAlign: 'center', color: '#64748b', fontSize: '0.84rem', border: '1px dashed #cbd5e1', borderRadius: '8px' }}>
-                    No version history files recorded yet (Current: v{doc.currentVersion || 1}).
-                  </div>
-                ) : versions.map((v) => (
-                  <div
-                    key={v.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      padding: '12px 14px',
-                      border: '1px solid #e2e8f0',
-                      borderRadius: '8px',
-                      background: '#ffffff'
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#0f172a' }}>
-                        Version v{v.versionNumber} <span style={{ fontWeight: 500, color: '#64748b', fontSize: '0.78rem' }}>({v.size})</span>
-                      </div>
-                      <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '2px' }}>{v.notes}</div>
-                      <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
-                        Uploaded by {v.uploadedBy} • {v.createdAt}
-                      </div>
-                    </div>
-                    {v.hasFile && (
-                      <a
-                        className="btn-outline"
-                        href={`${API_BASE}/documents/${doc.id}/versions/${v.id}/file`}
-                        style={{ fontSize: '0.78rem', padding: '6px 10px', display: 'inline-flex', alignItems: 'center', gap: '5px', textDecoration: 'none' }}
-                      >
-                        <Download size={14} /> Download
-                      </a>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
 
         <div className="modal-footer" style={{ padding: '14px 20px', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
