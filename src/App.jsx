@@ -390,6 +390,8 @@ export default function App() {
           setSearchQuery={setSearchQuery}
           onLogout={handleLogout}
           currentUser={currentUser}
+          documents={currentUser?.role === 'Registrar' ? documents.filter((d) => d.confidentiality === 'Public') : documents}
+          onSelectDocument={setSelectedDocForModal}
           auditLogs={auditLogs}
           onNavigate={setCurrentView}
         />
