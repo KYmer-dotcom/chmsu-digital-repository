@@ -375,7 +375,7 @@ app.get('/api/documents/:id/file', (req, res) => {
 // Ingest new document (supports multipart FormData with file OR JSON)
 app.post('/api/documents', upload.single('file'), async (req, res) => {
   const { title, category, department, type, size, uploadedBy, documentOwner, description, year, retentionStatus, documentDate, confidentiality, referenceNo } = req.body;
-  const trimmedRef = (referenceNo || '').trim();
+  const trimmedRef = (referenceNo || '').trim().toUpperCase();
   if (!trimmedRef) {
     return res.status(400).json({ success: false, message: 'A unique Control Number is required.' });
   }

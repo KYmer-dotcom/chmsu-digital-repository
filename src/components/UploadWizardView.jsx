@@ -25,11 +25,11 @@ export default function UploadWizardView({
   const catList = categories.length > 0
     ? categories
     : [
-        { name: 'Travel Orders', defaultRetention: '5-Year Administrative' },
-        { name: 'Policies', defaultRetention: 'Permanent Archival' },
-        { name: 'Memo', defaultRetention: '5-Year Administrative' },
-        { name: 'Manuals', defaultRetention: '5-Year Administrative' }
-      ];
+      { name: 'Travel Orders', defaultRetention: '5-Year Administrative' },
+      { name: 'Policies', defaultRetention: 'Permanent Archival' },
+      { name: 'Memo', defaultRetention: '5-Year Administrative' },
+      { name: 'Manuals', defaultRetention: '5-Year Administrative' }
+    ];
 
   // Single Document Upload States
   const [referenceNo, setReferenceNo] = useState('');
@@ -178,10 +178,10 @@ export default function UploadWizardView({
                 <input
                   type="text"
                   className="form-input"
-                  style={{ fontFamily: 'monospace' }}
+                  style={{ fontFamily: 'monospace', textTransform: 'uppercase' }}
                   placeholder="Enter unique control number (e.g. RMO-2026-0021)"
                   value={referenceNo}
-                  onChange={(e) => setReferenceNo(e.target.value)}
+                  onChange={(e) => setReferenceNo(e.target.value.toUpperCase())}
                 />
               </div>
 
