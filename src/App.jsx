@@ -15,6 +15,7 @@ import SettingsView from './components/SettingsView';
 import AuditLogsView from './components/AuditLogsView';
 import DocumentModal from './components/DocumentModal';
 import StudentRequestsView from './components/StudentRequestsView';
+import RegistrarRequestsView from './components/RegistrarRequestsView';
 import { clearCurrentSession, initialAccounts } from './data/accountsDb';
 import { CheckCircle2 } from 'lucide-react';
 import { api } from './services/api';
@@ -350,6 +351,7 @@ export default function App() {
         currentView={currentView}
         setCurrentView={setCurrentView}
         isCollapsed={isSidebarCollapsed}
+        pendingRecordsCount={studentRequests.filter((r) => r.requestedFromRecords).length}
         onLogout={handleLogout}
       />
 
@@ -389,6 +391,19 @@ export default function App() {
               onAddRequest={handleAddRequest}
               onUpdateRequest={handleUpdateRequest}
               onDeleteRequest={handleDeleteRequest}
+              onSelectDocument={setSelectedDocForModal}
+              onRequestFromRecords={handleRequestFromRecords}
+              showToast={showToast}
+            />
+          )}
+
+          {currentView === 'registrar-requests' && (
+            <RegistrarRequestsView
+              studentRequests={studentRequests}
+              documents={documents}
+              categories={categories}
+              departments={departments}
+              onFulfilled={refreshAllFromDatabase}
               onSelectDocument={setSelectedDocForModal}
               showToast={showToast}
             />

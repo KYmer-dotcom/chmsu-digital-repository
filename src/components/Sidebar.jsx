@@ -18,6 +18,7 @@ export default function Sidebar({
   currentView, 
   setCurrentView, 
   isCollapsed, 
+  pendingRecordsCount = 0,
   onLogout 
 }) {
   const isRegistrar = currentUser?.role === 'Registrar';
@@ -33,6 +34,7 @@ export default function Sidebar({
   // Records Office Items (Institutional Storage, Backups, and Ingestion focus)
   const recordsItems = [
     { id: 'dashboard', label: 'Storage Dashboard', icon: LayoutDashboard },
+    { id: 'registrar-requests', label: 'Registrar Requests', icon: ClipboardList, badge: pendingRecordsCount },
     { id: 'documents', label: 'Repository Files', icon: FileText },
     { id: 'categories', label: 'Categories', icon: FolderKanban },
     { id: 'upload', label: 'Upload Wizard', icon: Upload },
