@@ -396,7 +396,6 @@ export default function App() {
         currentView={currentView}
         setCurrentView={setCurrentView}
         isCollapsed={isSidebarCollapsed}
-        pendingRecordsCount={studentRequests.filter((r) => r.requestedFromRecords).length}
         onLogout={handleLogout}
       />
 
@@ -412,6 +411,7 @@ export default function App() {
           documents={currentUser?.role === 'Registrar' ? documents.filter((d) => d.confidentiality === 'Public') : documents}
           onSelectDocument={setSelectedDocForModal}
           auditLogs={auditLogs}
+          pendingRecordsCount={studentRequests.filter((r) => r.requestedFromRecords).length}
           onNavigate={setCurrentView}
         />
 

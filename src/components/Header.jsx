@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Menu, Search, Bell, LogOut, ChevronDown, Database, X, FileText } from 'lucide-react';
+import { Menu, Search, Bell, LogOut, ChevronDown, Database, X, FileText, ClipboardList } from 'lucide-react';
 
 export default function Header({
   toggleSidebar,
@@ -11,6 +11,7 @@ export default function Header({
   documents = [],
   onSelectDocument,
   auditLogs = [],
+  pendingRecordsCount = 0,
   onNavigate
 }) {
   const [showNotifications, setShowNotifications] = useState(false);
@@ -245,8 +246,47 @@ export default function Header({
         </div>
       </div>
 
-      {/* Right: Notifications & Office Account */}
+      {/* Right: Registrar Requests Button, Notifications & Office Account */}
       <div className="header-right" style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        {!isRegistrar && onNavigate && (
+          <button
+            type="button"
+            onClick={() => onNavigate('registrar-requests')}
+            title="Incoming Registrar Document Requests"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '7px 12px',
+              borderRadius: '8px',
+              border: '1px solid #cbd5e1',
+              background: '#ffffff',
+              color: '#0f172a',
+              fontSize: '0.82rem',
+              fontWeight: 600,
+              cursor: 'pointer'
+            }}
+          >
+            <ClipboardList size={15} color="#0e8345" />
+            <span>Registrar Requests</span>
+            {pendingRecordsCount > 0 && (
+              <span
+                style={{
+                  background: '#0e8345',
+                  color: '#ffffff',
+                  borderRadius: '999px',
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  padding: '1px 7px',
+                  lineHeight: 1.4
+                }}
+              >
+                {pendingRecordsCount}
+              </span>
+            )}
+          </button>
+        )}
+
         {/* Notifications */}
         <div style={{ position: 'relative' }}>
           <button
