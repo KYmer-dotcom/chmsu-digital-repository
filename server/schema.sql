@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS categories (
   name TEXT UNIQUE NOT NULL,
   description TEXT,
   default_retention TEXT DEFAULT '5-Year Administrative',
+  scope TEXT NOT NULL DEFAULT 'Official',
   count INTEGER DEFAULT 0
 );
 

@@ -18,7 +18,7 @@ export default function CategoriesView({
   onSelectDepartmentFilter,
   showToast 
 }) {
-  const [activeTab, setActiveTab] = useState('categories'); // 'categories' | 'departments' | 'courses'
+  const [activeTab, setActiveTab] = useState('official-categories'); // 'official-categories' | 'student-categories' | 'departments' | 'courses'
 
   // Category Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -26,6 +26,7 @@ export default function CategoriesView({
   const [catName, setCatName] = useState('');
   const [catDesc, setCatDesc] = useState('');
   const [catRetention, setCatRetention] = useState('5-Year Administrative');
+  const [catScope, setCatScope] = useState('Official');
 
   // Department Modal & Filter State
   const [deptSearch, setDeptSearch] = useState('');
@@ -50,6 +51,7 @@ export default function CategoriesView({
     setCatName('');
     setCatDesc('');
     setCatRetention('5-Year Administrative');
+    setCatScope(activeTab === 'student-categories' ? 'Student' : 'Official');
     setIsModalOpen(true);
   };
 
@@ -58,6 +60,7 @@ export default function CategoriesView({
     setCatName(cat.name);
     setCatDesc(cat.description || '');
     setCatRetention(cat.defaultRetention || '5-Year Administrative');
+    setCatScope(cat.scope === 'Student' ? 'Student' : 'Official');
     setIsModalOpen(true);
   };
 
@@ -72,19 +75,25 @@ export default function CategoriesView({
       await onUpdateCategory(editingCategory.id, {
         name: catName.trim(),
         description: catDesc.trim(),
-        defaultRetention: catRetention
+        defaultRetention: catRetention,
+        scope: catScope
       });
       showToast(`Category "${catName.trim()}" updated in database.`);
     } else {
       await onAddCategory({
         name: catName.trim(),
         description: catDesc.trim(),
-        defaultRetention: catRetention
+        defaultRetention: catRetention,
+        scope: catScope
       });
       showToast(`Category "${catName.trim()}" added to database.`);
     }
     setIsModalOpen(false);
   };
+
+  const officialCategories = categories.filter((c) => (c.scope || 'Official') === 'Official');
+  const studentCategories = categories.filter((c) => c.scope === 'Student');
+  const displayedCategories = activeTab === 'student-categories' ? studentCategories : officialCategories;
 
   const handleDelete = async (cat) => {
     const result = await onDeleteCategory(cat.id);
@@ -241,10 +250,10 @@ export default function CategoriesView({
           <p className="page-subtitle">Manage document classifications, CHMSU offices, and degree courses</p>
         </div>
 
-        {activeTab === 'categories' ? (
+        {(activeTab === 'official-categories' || activeTab === 'student-categories') ? (
           <button className="btn-primary" onClick={openAddModal}>
             <Plus size={18} />
-            Add Category
+            {activeTab === 'student-categories' ? 'Add Student Category' : 'Add Official Category'}
           </button>
         ) : activeTab === 'departments' ? (
           <button className="btn-primary" onClick={openAddDeptModal}>
@@ -259,14 +268,21 @@ export default function CategoriesView({
         )}
       </div>
 
-      {/* Tabs: Categories | Offices | Courses */}
-      <div className="tabs-header" style={{ marginBottom: '20px' }}>
+      {/* Tabs: Official Categories | Student Categories | Offices | Courses */}
+      <div className="tabs-header" style={{ marginBottom: '20px', flexWrap: 'wrap' }}>
         <button
-          className={`tab-btn ${activeTab === 'categories' ? 'active' : ''}`}
-          onClick={() => setActiveTab('categories')}
+          className={`tab-btn ${activeTab === 'official-categories' ? 'active' : ''}`}
+          onClick={() => setActiveTab('official-categories')}
           style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
         >
-          <FolderKanban size={15} /> Categories ({categories.length})
+          <FolderKanban size={15} /> Official Categories ({officialCategories.length})
+        </button>
+        <button
+          className={`tab-btn ${activeTab === 'student-categories' ? 'active' : ''}`}
+          onClick={() => setActiveTab('student-categories')}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+        >
+          <FolderKanban size={15} /> Student Categories ({studentCategories.length})
         </button>
         <button
           className={`tab-btn ${activeTab === 'departments' ? 'active' : ''}`}
@@ -284,7 +300,7 @@ export default function CategoriesView({
         </button>
       </div>
 
-      {activeTab === 'categories' ? (
+      {(activeTab === 'official-categories' || activeTab === 'student-categories') ? (
         <div className="card" style={{ padding: '0px', overflow: 'hidden' }}>
           <div className="table-container">
             <table className="data-table">
@@ -298,7 +314,7 @@ export default function CategoriesView({
                 </tr>
               </thead>
               <tbody>
-                {categories.map((cat) => (
+                {displayedCategories.map((cat) => (
                   <tr key={cat.id}>
                     <td style={{ fontWeight: 600, color: '#0f172a' }}>{cat.name}</td>
                     <td style={{ color: '#64748b' }}>{cat.description}</td>
@@ -549,13 +565,22 @@ export default function CategoriesView({
                   <label className="form-label">Description</label>
                   <textarea className="form-textarea" rows={3} placeholder="Brief description of the category purpose" value={catDesc} onChange={(e) => setCatDesc(e.target.value)} />
                 </div>
-                <div className="form-group">
-                  <label className="form-label">Default NAP Retention Schedule</label>
-                  <select className="form-select" value={catRetention} onChange={(e) => setCatRetention(e.target.value)}>
-                    <option value="Permanent Archival">Permanent Archival</option>
-                    <option value="10-Year Fiscal">10-Year Fiscal</option>
-                    <option value="5-Year Administrative">5-Year Administrative</option>
-                  </select>
+                <div className="form-row-2">
+                  <div className="form-group">
+                    <label className="form-label">Category Classification</label>
+                    <select className="form-select" value={catScope} onChange={(e) => setCatScope(e.target.value)}>
+                      <option value="Official">Official Document</option>
+                      <option value="Student">Student Record</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Default NAP Retention Schedule</label>
+                    <select className="form-select" value={catRetention} onChange={(e) => setCatRetention(e.target.value)}>
+                      <option value="Permanent Archival">Permanent Archival</option>
+                      <option value="10-Year Fiscal">10-Year Fiscal</option>
+                      <option value="5-Year Administrative">5-Year Administrative</option>
+                    </select>
+                  </div>
                 </div>
               </div>
               <div className="modal-footer">

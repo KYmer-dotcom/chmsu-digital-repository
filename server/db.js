@@ -32,6 +32,9 @@ export function initDatabase() {
     db.exec("UPDATE categories SET default_retention = 'Permanent Archival' WHERE name = 'Policies'");
     db.exec("UPDATE categories SET default_retention = '10-Year Fiscal' WHERE name = 'Plans'");
   }
+  if (!catCols.some((c) => c.name === 'scope')) {
+    db.exec("ALTER TABLE categories ADD COLUMN scope TEXT NOT NULL DEFAULT 'Official'");
+  }
 
   const docCols = db.prepare("PRAGMA table_info(documents)").all();
   if (!docCols.some((c) => c.name === 'reference_no')) {
@@ -103,19 +106,30 @@ export function initDatabase() {
     )
   `);
   const targetCategories = [
-    ['Travel Orders', 'Official travel orders and trip authorizations', '5-Year Administrative'],
-    ['Policies', 'University policies and issuances', 'Permanent Archival'],
-    ['Memo', 'Official memoranda and administrative circulars', '5-Year Administrative'],
-    ['Manuals', 'Guidelines and operational manuals', '5-Year Administrative']
+    ['Travel Orders', 'Official travel orders and trip authorizations', '5-Year Administrative', 'Official'],
+    ['Policies', 'University policies and issuances', 'Permanent Archival', 'Official'],
+    ['Memo', 'Official memoranda and administrative circulars', '5-Year Administrative', 'Official'],
+    ['Manuals', 'Guidelines and operational manuals', '5-Year Administrative', 'Official'],
+    ['Enrollment Records', 'Student enrollment details, personal info, and registration records', '5-Year Administrative', 'Student'],
+    ['Academic Records / Transcripts', 'Grades, courses taken, class rank, test results, and honors', 'Permanent Archival', 'Student'],
+    ['Attendance Records', 'Logs tracking student presence, absences, and tardiness', '5-Year Administrative', 'Student'],
+    ['Conduct and Disciplinary Records', 'Student behavior, warnings, suspensions, and disciplinary actions', '5-Year Administrative', 'Student'],
+    ['Individualized Education Plans (IEPs)', 'Tailored educational goals, accommodations, and learning progress plans', '5-Year Administrative', 'Student'],
+    ['Certificates and Diplomas', 'Official certificates and diplomas awarded upon program completion', 'Permanent Archival', 'Student'],
+    ['Letters of Recommendation', 'Endorsements from faculty or employers for employment or admission', '5-Year Administrative', 'Student'],
+    ['Curriculum and Lesson Documentation', 'Curriculum guides, syllabi, and lesson plans for courses', '5-Year Administrative', 'Student'],
+    ['Legal and Consent Forms', 'Enrollment forms, consent forms, and legal student compliance documents', 'Permanent Archival', 'Student']
   ];
-  const upsertCat = db.prepare("INSERT OR IGNORE INTO categories (name, description, count, default_retention) VALUES (?, ?, 0, ?)");
-  for (const [name, desc, ret] of targetCategories) {
-    upsertCat.run(name, desc, ret);
+  const upsertCat = db.prepare("INSERT OR IGNORE INTO categories (name, description, count, default_retention, scope) VALUES (?, ?, 0, ?, ?)");
+  const updateCatScope = db.prepare("UPDATE categories SET scope = ? WHERE name = ?");
+  for (const [name, desc, ret, scope] of targetCategories) {
+    upsertCat.run(name, desc, ret, scope);
+    updateCatScope.run(scope, name);
   }
   db.exec("UPDATE documents SET category = 'Memo' WHERE category IN ('Reports', 'Others')");
   db.exec("UPDATE documents SET category = 'Manuals' WHERE category = 'Forms'");
   db.exec("UPDATE documents SET category = 'Policies' WHERE category = 'Plans'");
-  db.exec("DELETE FROM categories WHERE name NOT IN ('Travel Orders', 'Policies', 'Memo', 'Manuals')");
+  db.exec("DELETE FROM categories WHERE name IN ('Reports', 'Forms', 'Plans', 'Others')");
 
   // Backfill reference_no on any existing documents missing it
   const unlinkedVerified = db.prepare("SELECT id, program FROM student_requests WHERE verified = 1 AND verified_document_id IS NULL").all();

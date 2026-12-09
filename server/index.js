@@ -908,6 +908,7 @@ app.delete('/api/requests/:id', (req, res) => {
 app.get('/api/categories', (req, res) => {
   const categories = db.prepare(`
     SELECT c.id, c.name, c.description, c.default_retention as defaultRetention,
+           COALESCE(c.scope, 'Official') as scope,
            COUNT(d.id) as count
     FROM categories c
     LEFT JOIN documents d ON d.category = c.name
@@ -918,19 +919,20 @@ app.get('/api/categories', (req, res) => {
 });
 
 app.post('/api/categories', (req, res) => {
-  const { name, description, defaultRetention } = req.body;
+  const { name, description, defaultRetention, scope } = req.body;
   if (!name) return res.status(400).json({ success: false, message: 'Category name is required.' });
 
   const retention = defaultRetention || '5-Year Administrative';
-  const result = db.prepare('INSERT INTO categories (name, description, default_retention, count) VALUES (?, ?, ?, 0)').run(name.trim(), description || '', retention);
+  const catScope = scope === 'Student' ? 'Student' : 'Official';
+  const result = db.prepare('INSERT INTO categories (name, description, default_retention, scope, count) VALUES (?, ?, ?, ?, 0)').run(name.trim(), description || '', retention, catScope);
   db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
     'CATEGORY_CREATED',
     'Records Management Office',
-    `Created category "${name.trim()}".`
+    `Created ${catScope} category "${name.trim()}".`
   );
   res.status(201).json({
     success: true,
-    category: { id: Number(result.lastInsertRowid), name: name.trim(), description: description || '', defaultRetention: retention, count: 0 }
+    category: { id: Number(result.lastInsertRowid), name: name.trim(), description: description || '', defaultRetention: retention, scope: catScope, count: 0 }
   });
 });
 
@@ -939,12 +941,13 @@ app.put('/api/categories/:id', (req, res) => {
   const existing = db.prepare('SELECT * FROM categories WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ success: false, message: 'Category not found.' });
 
-  const { name, description, defaultRetention } = req.body;
+  const { name, description, defaultRetention, scope } = req.body;
   const nextName = (name ?? existing.name).trim();
   const nextDesc = description ?? existing.description;
   const nextRetention = defaultRetention ?? existing.default_retention;
+  const nextScope = scope === 'Student' ? 'Student' : (scope === 'Official' ? 'Official' : (existing.scope || 'Official'));
 
-  db.prepare('UPDATE categories SET name = ?, description = ?, default_retention = ? WHERE id = ?').run(nextName, nextDesc, nextRetention, id);
+  db.prepare('UPDATE categories SET name = ?, description = ?, default_retention = ?, scope = ? WHERE id = ?').run(nextName, nextDesc, nextRetention, nextScope, id);
   if (nextName !== existing.name) {
     db.prepare('UPDATE documents SET category = ? WHERE category = ?').run(nextName, existing.name);
   }
@@ -956,7 +959,7 @@ app.put('/api/categories/:id', (req, res) => {
     'Records Management Office',
     `Updated category #${id} to "${nextName}".`
   );
-  res.json({ success: true, category: { id, name: nextName, description: nextDesc, defaultRetention: nextRetention, count: liveCount } });
+  res.json({ success: true, category: { id, name: nextName, description: nextDesc, defaultRetention: nextRetention, scope: nextScope, count: liveCount } });
 });
 
 app.delete('/api/categories/:id', (req, res) => {
