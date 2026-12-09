@@ -263,6 +263,23 @@ export default function SearchResultsView({
                   <Building2 size={13} color="#0e8345" />
                   {doc.department || 'Records Office'}
                 </span>
+                {doc.documentOwner && (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      fontSize: '0.78rem',
+                      padding: '3px 8px',
+                      borderRadius: '6px',
+                      background: '#ecfdf5',
+                      color: '#047857',
+                      fontWeight: 600,
+                      border: '1px solid #a7f3d0'
+                    }}
+                  >
+                    Owner: {doc.documentOwner}
+                  </span>
+                )}
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
