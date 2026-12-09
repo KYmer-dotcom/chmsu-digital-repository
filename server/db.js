@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hashPassword } from './security.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -183,6 +184,15 @@ export function initDatabase() {
   db.exec("UPDATE audit_logs SET details = REPLACE(details, ' (undefined)', '') WHERE details LIKE '%(undefined)%'");
   db.exec("UPDATE audit_logs SET office = 'Records Management Office' WHERE office = 'Records Office'");
   db.exec("UPDATE audit_logs SET office = 'Office of the Registrar' WHERE office = 'Registrar'");
+
+  // Hash any plain-text passwords in accounts table with scrypt + random salt
+  const allAccounts = db.prepare('SELECT id, password FROM accounts').all();
+  const updatePwd = db.prepare('UPDATE accounts SET password = ? WHERE id = ?');
+  for (const acc of allAccounts) {
+    if (acc.password && !acc.password.startsWith('scrypt$')) {
+      updatePwd.run(hashPassword(acc.password), acc.id);
+    }
+  }
 }
 
 function seedInitialData() {

@@ -18,7 +18,7 @@ import {
   CheckCircle2,
   AlertTriangle
 } from 'lucide-react';
-import { api, API_BASE } from '../services/api';
+import { api, getAuthFileUrl } from '../services/api';
 
 export default function DocumentModal({
   doc,
@@ -277,7 +277,7 @@ export default function DocumentModal({
             <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', overflow: 'hidden', height: '520px' }}>
               <iframe
                 title={doc.title}
-                src={`http://localhost:5000/api/documents/${doc.id}/file`}
+                src={getAuthFileUrl(doc.id, false)}
                 style={{ width: '100%', height: '100%', border: 'none' }}
               />
             </div>
@@ -412,7 +412,7 @@ export default function DocumentModal({
             className="btn-primary"
             onClick={() => {
               if (doc.hasFile) {
-                window.open(`http://localhost:5000/api/documents/${doc.id}/file?download=1`, '_blank');
+                window.open(getAuthFileUrl(doc.id, true), '_blank');
                 showToast(`Downloading "${doc.title}"...`);
               } else {
                 showToast(`No physical file attached to "${doc.title}". Use Print for the official repository copy.`);

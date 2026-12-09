@@ -17,10 +17,12 @@ import DocumentModal from './components/DocumentModal';
 import StudentRequestsView from './components/StudentRequestsView';
 import RegistrarRequestsView from './components/RegistrarRequestsView';
 import { CheckCircle2 } from 'lucide-react';
-import { api } from './services/api';
+import { api, getAuthToken, clearAuthToken } from './services/api';
 
 function getSavedSessionUser() {
   try {
+    const token = getAuthToken();
+    if (!token) return null;
     const raw = localStorage.getItem('chmsu_current_session');
     return raw ? JSON.parse(raw) : null;
   } catch {
@@ -341,6 +343,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    clearAuthToken();
     localStorage.removeItem('chmsu_current_session');
     sessionStorage.removeItem('chmsu_current_view');
     setCurrentUser(null);

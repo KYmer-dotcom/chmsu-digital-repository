@@ -40,4 +40,5 @@ skills-lock.json
 *.sqlite-shm
 server/uploads/
 server/backups/
+server/.encryption_key
 

@@ -7,6 +7,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { db, initDatabase } from './db.js';
+import {
+  hashPassword,
+  verifyPassword,
+  signSessionToken,
+  verifySessionToken,
+  encryptFileInPlace,
+  readDecryptedFile
+} from './security.js';
 
 const require = createRequire(import.meta.url);
 const pdfParse = require('pdf-parse');
@@ -37,8 +45,27 @@ initDatabase();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-app.use(cors());
+app.use(cors({
+  origin: ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:5173'],
+  credentials: true
+}));
 app.use(express.json());
+
+// Server-side Session Token Middleware (protects all /api/* routes except /api/status and /api/auth/login)
+app.use('/api', (req, res, next) => {
+  if (req.path === '/status' || req.path === '/auth/login') {
+    return next();
+  }
+  const authHeader = req.headers.authorization || '';
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const queryToken = typeof req.query.token === 'string' ? req.query.token : null;
+  const session = verifySessionToken(bearerToken || queryToken);
+  if (!session) {
+    return res.status(401).json({ success: false, message: 'Authentication required. Please sign in.' });
+  }
+  req.user = session;
+  next();
+});
 
 // Configure Multer for real file uploads (Max 25 MB per NFR)
 const storage = multer.diskStorage({
@@ -118,7 +145,7 @@ app.post('/api/auth/login', (req, res) => {
 
   const normalizedUsername = username.trim().toLowerCase() === 'admin' ? 'records' : username.trim();
   const account = db.prepare('SELECT * FROM accounts WHERE LOWER(username) = LOWER(?)').get(normalizedUsername);
-  if (!account || account.password !== password) {
+  if (!account || !verifyPassword(password, account.password)) {
     return res.status(401).json({ success: false, message: 'Invalid institutional credentials.' });
   }
   if (account.status === 'Inactive') {
@@ -131,8 +158,15 @@ app.post('/api/auth/login', (req, res) => {
     `Office account "${account.name}" logged into session.`
   );
 
+  const token = signSessionToken({
+    id: account.id,
+    username: account.username,
+    role: account.role
+  });
+
   res.json({
     success: true,
+    token,
     user: {
       id: account.id,
       username: account.username,
@@ -152,10 +186,10 @@ app.post('/api/auth/change-password', (req, res) => {
   }
   const normalizedUsername = username.trim().toLowerCase() === 'admin' ? 'records' : username.trim();
   const account = db.prepare('SELECT * FROM accounts WHERE LOWER(username) = LOWER(?)').get(normalizedUsername);
-  if (!account || account.password !== currentPassword) {
+  if (!account || !verifyPassword(currentPassword, account.password)) {
     return res.status(401).json({ success: false, message: 'Current password is incorrect.' });
   }
-  db.prepare('UPDATE accounts SET password = ? WHERE id = ?').run(newPassword, account.id);
+  db.prepare('UPDATE accounts SET password = ? WHERE id = ?').run(hashPassword(newPassword), account.id);
   db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
     'PASSWORD_CHANGED',
     account.role,
@@ -358,18 +392,27 @@ app.get('/api/documents', (req, res) => {
   res.json(docs.map(formatDocRow));
 });
 
-// Serve real uploaded file if available
+// Serve real uploaded file if available (decrypted on the fly from AES-256-GCM storage)
 app.get('/api/documents/:id/file', (req, res) => {
   const id = Number(req.params.id);
   const doc = db.prepare('SELECT title, file_path, type FROM documents WHERE id = ?').get(id);
   if (!doc || !doc.file_path || !fs.existsSync(doc.file_path)) {
     return res.status(404).json({ success: false, message: 'No physical file attached to this archival record.' });
   }
+  const plainBuffer = readDecryptedFile(path.resolve(doc.file_path));
+  const ext = path.extname(doc.file_path) || `.${(doc.type || 'pdf').toLowerCase()}`;
+  const safeFileName = `${doc.title.replace(/[^a-zA-Z0-9._ -]/g, '_')}${ext}`;
   if (req.query.download === '1') {
-    const ext = path.extname(doc.file_path) || `.${(doc.type || 'pdf').toLowerCase()}`;
-    return res.download(path.resolve(doc.file_path), `${doc.title}${ext}`);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`);
+  } else {
+    res.setHeader('Content-Disposition', `inline; filename="${safeFileName}"`);
   }
-  res.sendFile(path.resolve(doc.file_path));
+  if (ext.toLowerCase() === '.pdf') {
+    res.setHeader('Content-Type', 'application/pdf');
+  } else {
+    res.setHeader('Content-Type', 'application/octet-stream');
+  }
+  res.send(plainBuffer);
 });
 
 // Ingest new document (supports multipart FormData with file OR JSON)
@@ -394,10 +437,8 @@ app.post('/api/documents', upload.single('file'), async (req, res) => {
     ? (fileBytes >= 1024 * 1024 ? `${(fileBytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(fileBytes / 1024))} KB`)
     : (size || '1.5 MB');
   const filePath = req.file ? req.file.path : null;
-  const checksumSha256 = filePath
-    ? crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex')
-    : null;
   const extractedText = filePath ? await extractPdfText(filePath) : '';
+  const checksumSha256 = filePath ? encryptFileInPlace(filePath) : null;
 
   // Determine default retention from category if not specified
   let resolvedRetention = retentionStatus;
@@ -534,7 +575,8 @@ app.get('/api/documents/:id/verify-integrity', (req, res) => {
   if (!doc.file_path || !fs.existsSync(doc.file_path)) {
     return res.json({ success: true, hasFile: false, verified: false, message: 'No physical file attached to verify.' });
   }
-  const actualHash = crypto.createHash('sha256').update(fs.readFileSync(doc.file_path)).digest('hex');
+  const plainBuffer = readDecryptedFile(doc.file_path);
+  const actualHash = crypto.createHash('sha256').update(plainBuffer).digest('hex');
   const expectedHash = doc.checksum_sha256 || actualHash;
   const verified = actualHash === expectedHash;
 
@@ -827,8 +869,8 @@ app.post('/api/requests/:id/fulfill', upload.single('file'), async (req, res) =>
       ? (fileBytes >= 1024 * 1024 ? `${(fileBytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(fileBytes / 1024))} KB`)
       : '1.2 MB';
     const filePath = req.file ? req.file.path : null;
-    const checksumSha256 = filePath ? crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex') : null;
     const extractedText = filePath ? await extractPdfText(filePath) : '';
+    const checksumSha256 = filePath ? encryptFileInPlace(filePath) : null;
 
     const result = db.prepare(`
       INSERT INTO documents (title, category, department, type, date_uploaded, document_date, size, size_bytes, uploaded_by, description, year, retention_status, confidentiality, file_path, checksum_sha256, current_version, extracted_text)
@@ -1046,7 +1088,7 @@ app.post('/api/accounts', (req, res) => {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       username.trim(),
-      password || 'chmsu123',
+      hashPassword(password || 'chmsu123'),
       name.trim(),
       role,
       officeName || role,
@@ -1085,7 +1127,7 @@ app.put('/api/accounts/:id', (req, res) => {
 
   const { username, password, name, role, officeName, department, email, status } = req.body;
   const nextUsername = (username ?? existing.username).trim();
-  const nextPassword = password ? password : existing.password;
+  const nextPassword = password ? hashPassword(password) : existing.password;
   const nextName = (name ?? existing.name).trim();
   const nextRole = role ?? existing.role;
   const nextOfficeName = officeName ?? existing.office_name;

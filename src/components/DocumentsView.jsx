@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
+import { getAuthFileUrl } from '../services/api';
 import {
   FileCode2,
   Eye,
@@ -207,7 +208,7 @@ export default function DocumentsView({
   const handleDownload = (e, doc) => {
     e.stopPropagation();
     if (doc.hasFile) {
-      window.open(`http://localhost:5000/api/documents/${doc.id}/file?download=1`, '_blank');
+      window.open(getAuthFileUrl(doc.id, true), '_blank');
       showToast(`Downloading "${doc.title}"...`);
     } else {
       onSelectDocument(doc);

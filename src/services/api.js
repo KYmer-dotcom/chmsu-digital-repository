@@ -2,6 +2,35 @@
 // Full CRUD operations backed by SQLite database
 
 export const API_BASE = 'http://localhost:5000/api';
+const TOKEN_KEY = 'chmsu_auth_token';
+
+export function getAuthToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function clearAuthToken() {
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+  } catch { /* ignore */ }
+}
+
+export function getAuthFileUrl(docId, download = false) {
+  const token = encodeURIComponent(getAuthToken());
+  return `${API_BASE}/documents/${docId}/file?${download ? 'download=1&' : ''}token=${token}`;
+}
+
+function authFetch(url, options = {}) {
+  const token = getAuthToken();
+  const headers = { ...(options.headers || {}) };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return fetch(url, { ...options, headers });
+}
 
 export const api = {
   // Health Check
@@ -26,7 +55,11 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password })
       });
-      return await res.json();
+      const data = await res.json();
+      if (data.success && data.token) {
+        localStorage.setItem(TOKEN_KEY, data.token);
+      }
+      return data;
     } catch (e) {
       return { success: false, message: 'Unable to reach authentication server.' };
     }
@@ -34,7 +67,7 @@ export const api = {
 
   async changePassword(username, currentPassword, newPassword) {
     try {
-      const res = await fetch(`${API_BASE}/auth/change-password`, {
+      const res = await authFetch(`${API_BASE}/auth/change-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, currentPassword, newPassword })
@@ -48,7 +81,7 @@ export const api = {
   // Departments CRUD
   async getDepartments() {
     try {
-      const res = await fetch(`${API_BASE}/departments`, { signal: AbortSignal.timeout(2000) });
+      const res = await authFetch(`${API_BASE}/departments`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('API getDepartments failed.');
@@ -58,7 +91,7 @@ export const api = {
 
   async createDepartment(deptData) {
     try {
-      const res = await fetch(`${API_BASE}/departments`, {
+      const res = await authFetch(`${API_BASE}/departments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(deptData)
@@ -71,7 +104,7 @@ export const api = {
 
   async updateDepartment(code, deptData) {
     try {
-      const res = await fetch(`${API_BASE}/departments/${encodeURIComponent(code)}`, {
+      const res = await authFetch(`${API_BASE}/departments/${encodeURIComponent(code)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(deptData)
@@ -84,7 +117,7 @@ export const api = {
 
   async deleteDepartment(code) {
     try {
-      const res = await fetch(`${API_BASE}/departments/${encodeURIComponent(code)}`, { method: 'DELETE' });
+      const res = await authFetch(`${API_BASE}/departments/${encodeURIComponent(code)}`, { method: 'DELETE' });
       const data = await res.json();
       return { ok: res.ok, message: data.message };
     } catch (e) {
@@ -95,7 +128,7 @@ export const api = {
   // Documents CRUD (supports FormData for real file upload OR JSON)
   async getDocuments() {
     try {
-      const res = await fetch(`${API_BASE}/documents`, { signal: AbortSignal.timeout(2000) });
+      const res = await authFetch(`${API_BASE}/documents`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('API getDocuments failed.');
@@ -112,12 +145,12 @@ export const api = {
           if (v !== undefined && v !== null) formData.append(k, String(v));
         });
         formData.append('file', file);
-        res = await fetch(`${API_BASE}/documents`, {
+        res = await authFetch(`${API_BASE}/documents`, {
           method: 'POST',
           body: formData
         });
       } else {
-        res = await fetch(`${API_BASE}/documents`, {
+        res = await authFetch(`${API_BASE}/documents`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(docData)
@@ -134,7 +167,7 @@ export const api = {
 
   async updateDocument(id, docData) {
     try {
-      const res = await fetch(`${API_BASE}/documents/${id}`, {
+      const res = await authFetch(`${API_BASE}/documents/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(docData)
@@ -150,7 +183,7 @@ export const api = {
 
   async deleteDocument(id) {
     try {
-      const res = await fetch(`${API_BASE}/documents/${id}`, { method: 'DELETE' });
+      const res = await authFetch(`${API_BASE}/documents/${id}`, { method: 'DELETE' });
       const data = await res.json();
       return { ok: res.ok, message: data.message };
     } catch (e) {
@@ -161,7 +194,7 @@ export const api = {
 
   async verifyDocumentIntegrity(id) {
     try {
-      const res = await fetch(`${API_BASE}/documents/${id}/verify-integrity`);
+      const res = await authFetch(`${API_BASE}/documents/${id}/verify-integrity`);
       return await res.json();
     } catch (e) {
       return { success: false, message: 'Unable to verify file integrity.' };
@@ -170,7 +203,7 @@ export const api = {
 
   async setDocumentLock(id, isLocked) {
     try {
-      const res = await fetch(`${API_BASE}/documents/${id}/lock`, {
+      const res = await authFetch(`${API_BASE}/documents/${id}/lock`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isLocked })
@@ -183,7 +216,7 @@ export const api = {
 
   async setDocumentHold(id, onHold, holdReason = '') {
     try {
-      const res = await fetch(`${API_BASE}/documents/${id}/hold`, {
+      const res = await authFetch(`${API_BASE}/documents/${id}/hold`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ onHold, holdReason })
@@ -202,7 +235,7 @@ export const api = {
       });
       formData.append('titles', JSON.stringify(titles));
       files.forEach((f) => formData.append('files', f));
-      const res = await fetch(`${API_BASE}/documents/batch`, {
+      const res = await authFetch(`${API_BASE}/documents/batch`, {
         method: 'POST',
         body: formData
       });
@@ -214,7 +247,7 @@ export const api = {
 
   async getDocumentVersions(id) {
     try {
-      const res = await fetch(`${API_BASE}/documents/${id}/versions`);
+      const res = await authFetch(`${API_BASE}/documents/${id}/versions`);
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('API getDocumentVersions failed.');
@@ -228,7 +261,7 @@ export const api = {
       formData.append('file', file);
       if (notes) formData.append('notes', notes);
       if (uploadedBy) formData.append('uploadedBy', uploadedBy);
-      const res = await fetch(`${API_BASE}/documents/${id}/versions`, {
+      const res = await authFetch(`${API_BASE}/documents/${id}/versions`, {
         method: 'POST',
         body: formData
       });
@@ -241,7 +274,7 @@ export const api = {
   // Student Requests CRUD
   async getStudentRequests() {
     try {
-      const res = await fetch(`${API_BASE}/requests`, { signal: AbortSignal.timeout(2000) });
+      const res = await authFetch(`${API_BASE}/requests`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('API getStudentRequests failed.');
@@ -251,7 +284,7 @@ export const api = {
 
   async createStudentRequest(reqData) {
     try {
-      const res = await fetch(`${API_BASE}/requests`, {
+      const res = await authFetch(`${API_BASE}/requests`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(reqData)
@@ -268,7 +301,7 @@ export const api = {
 
   async updateStudentRequest(id, reqData) {
     try {
-      const res = await fetch(`${API_BASE}/requests/${id}`, {
+      const res = await authFetch(`${API_BASE}/requests/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(reqData)
@@ -285,7 +318,7 @@ export const api = {
 
   async updateRequestStatus(id, status, extraData = {}) {
     try {
-      const res = await fetch(`${API_BASE}/requests/${id}/status`, {
+      const res = await authFetch(`${API_BASE}/requests/${id}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status, ...extraData })
@@ -299,7 +332,7 @@ export const api = {
 
   async deleteStudentRequest(id) {
     try {
-      const res = await fetch(`${API_BASE}/requests/${id}`, { method: 'DELETE' });
+      const res = await authFetch(`${API_BASE}/requests/${id}`, { method: 'DELETE' });
       return res.ok;
     } catch (e) {
       console.warn('API deleteStudentRequest failed.');
@@ -309,7 +342,7 @@ export const api = {
 
   async requestFromRecords(id, recordsNote, candidateDocumentId = null) {
     try {
-      const res = await fetch(`${API_BASE}/requests/${id}/request-records`, {
+      const res = await authFetch(`${API_BASE}/requests/${id}/request-records`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ recordsNote, candidateDocumentId })
@@ -330,12 +363,12 @@ export const api = {
         if (payload.category) formData.append('category', payload.category);
         if (payload.department) formData.append('department', payload.department);
         if (payload.year) formData.append('year', payload.year);
-        res = await fetch(`${API_BASE}/requests/${id}/fulfill`, {
+        res = await authFetch(`${API_BASE}/requests/${id}/fulfill`, {
           method: 'POST',
           body: formData
         });
       } else {
-        res = await fetch(`${API_BASE}/requests/${id}/fulfill`, {
+        res = await authFetch(`${API_BASE}/requests/${id}/fulfill`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ documentId: payload.documentId })
@@ -350,7 +383,7 @@ export const api = {
   // Categories CRUD
   async getCategories() {
     try {
-      const res = await fetch(`${API_BASE}/categories`, { signal: AbortSignal.timeout(2000) });
+      const res = await authFetch(`${API_BASE}/categories`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('API getCategories failed.');
@@ -360,7 +393,7 @@ export const api = {
 
   async createCategory(catData) {
     try {
-      const res = await fetch(`${API_BASE}/categories`, {
+      const res = await authFetch(`${API_BASE}/categories`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(catData)
@@ -377,7 +410,7 @@ export const api = {
 
   async updateCategory(id, catData) {
     try {
-      const res = await fetch(`${API_BASE}/categories/${id}`, {
+      const res = await authFetch(`${API_BASE}/categories/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(catData)
@@ -394,7 +427,7 @@ export const api = {
 
   async deleteCategory(id) {
     try {
-      const res = await fetch(`${API_BASE}/categories/${id}`, { method: 'DELETE' });
+      const res = await authFetch(`${API_BASE}/categories/${id}`, { method: 'DELETE' });
       const data = await res.json();
       return { ok: res.ok, message: data.message };
     } catch (e) {
@@ -406,7 +439,7 @@ export const api = {
   // Accounts / User Management CRUD
   async getAccounts() {
     try {
-      const res = await fetch(`${API_BASE}/accounts`, { signal: AbortSignal.timeout(2000) });
+      const res = await authFetch(`${API_BASE}/accounts`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('API getAccounts failed.');
@@ -416,7 +449,7 @@ export const api = {
 
   async createAccount(accountData) {
     try {
-      const res = await fetch(`${API_BASE}/accounts`, {
+      const res = await authFetch(`${API_BASE}/accounts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(accountData)
@@ -429,7 +462,7 @@ export const api = {
 
   async updateAccount(id, accountData) {
     try {
-      const res = await fetch(`${API_BASE}/accounts/${id}`, {
+      const res = await authFetch(`${API_BASE}/accounts/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(accountData)
@@ -442,7 +475,7 @@ export const api = {
 
   async deleteAccount(id) {
     try {
-      const res = await fetch(`${API_BASE}/accounts/${id}`, { method: 'DELETE' });
+      const res = await authFetch(`${API_BASE}/accounts/${id}`, { method: 'DELETE' });
       return res.ok;
     } catch (e) {
       console.warn('API deleteAccount failed.');
@@ -453,7 +486,7 @@ export const api = {
   // Settings
   async getSettings() {
     try {
-      const res = await fetch(`${API_BASE}/settings`, { signal: AbortSignal.timeout(2000) });
+      const res = await authFetch(`${API_BASE}/settings`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('API getSettings failed.');
@@ -463,7 +496,7 @@ export const api = {
 
   async saveSettings(settingsObj) {
     try {
-      const res = await fetch(`${API_BASE}/settings`, {
+      const res = await authFetch(`${API_BASE}/settings`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settingsObj)
@@ -477,7 +510,7 @@ export const api = {
   // Server-Side Backups
   async getBackups() {
     try {
-      const res = await fetch(`${API_BASE}/backups`, { signal: AbortSignal.timeout(2000) });
+      const res = await authFetch(`${API_BASE}/backups`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('API getBackups failed.');
@@ -487,7 +520,7 @@ export const api = {
 
   async createBackup() {
     try {
-      const res = await fetch(`${API_BASE}/backups`, { method: 'POST' });
+      const res = await authFetch(`${API_BASE}/backups`, { method: 'POST' });
       return await res.json();
     } catch (e) {
       return { success: false, message: 'Failed to create server backup.' };
@@ -496,7 +529,7 @@ export const api = {
 
   async restoreBackup(name) {
     try {
-      const res = await fetch(`${API_BASE}/backups/${encodeURIComponent(name)}/restore`, { method: 'POST' });
+      const res = await authFetch(`${API_BASE}/backups/${encodeURIComponent(name)}/restore`, { method: 'POST' });
       return await res.json();
     } catch (e) {
       return { success: false, message: 'Failed to restore backup.' };
@@ -506,7 +539,7 @@ export const api = {
   // Courses CRUD
   async getCourses() {
     try {
-      const res = await fetch(`${API_BASE}/courses`, { signal: AbortSignal.timeout(2000) });
+      const res = await authFetch(`${API_BASE}/courses`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('API getCourses failed.');
@@ -516,7 +549,7 @@ export const api = {
 
   async createCourse(courseData) {
     try {
-      const res = await fetch(`${API_BASE}/courses`, {
+      const res = await authFetch(`${API_BASE}/courses`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(courseData)
@@ -529,7 +562,7 @@ export const api = {
 
   async updateCourse(origCode, courseData) {
     try {
-      const res = await fetch(`${API_BASE}/courses/${encodeURIComponent(origCode)}`, {
+      const res = await authFetch(`${API_BASE}/courses/${encodeURIComponent(origCode)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(courseData)
@@ -542,7 +575,7 @@ export const api = {
 
   async deleteCourse(code) {
     try {
-      const res = await fetch(`${API_BASE}/courses/${encodeURIComponent(code)}`, { method: 'DELETE' });
+      const res = await authFetch(`${API_BASE}/courses/${encodeURIComponent(code)}`, { method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
       return { ok: res.ok, ...data };
     } catch (e) {
@@ -553,7 +586,7 @@ export const api = {
   // Audit Logs
   async getAuditLogs(limit = 100) {
     try {
-      const res = await fetch(`${API_BASE}/audit-logs?limit=${limit}`, { signal: AbortSignal.timeout(2000) });
+      const res = await authFetch(`${API_BASE}/audit-logs?limit=${limit}`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('API getAuditLogs failed.');
