@@ -27,7 +27,6 @@ CREATE TABLE IF NOT EXISTS categories (
   name TEXT UNIQUE NOT NULL,
   description TEXT,
   default_retention TEXT DEFAULT '5-Year Administrative',
-  scope TEXT NOT NULL DEFAULT 'Official',
   count INTEGER DEFAULT 0
 );
 
@@ -94,13 +93,6 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
-);
-
--- 8. Degree Courses Table
-CREATE TABLE IF NOT EXISTS courses (
-  code TEXT PRIMARY KEY,
-  name TEXT UNIQUE NOT NULL,
-  college TEXT NOT NULL
 );
 
 -- Indexes for Fast Search & Multi-Parameter Retrieval

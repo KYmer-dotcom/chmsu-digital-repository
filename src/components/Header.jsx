@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Menu, Search, Bell, LogOut, ChevronDown, Database, X, FileText, ClipboardList } from 'lucide-react';
+import { Menu, Search, Bell, LogOut, ChevronDown, Database, X, FileText } from 'lucide-react';
 
 export default function Header({
   toggleSidebar,
@@ -11,7 +11,6 @@ export default function Header({
   documents = [],
   onSelectDocument,
   auditLogs = [],
-  pendingRecordsCount = 0,
   onNavigate
 }) {
   const [showNotifications, setShowNotifications] = useState(false);
@@ -246,39 +245,8 @@ export default function Header({
         </div>
       </div>
 
-      {/* Right: Registrar Requests Button, Notifications & Office Account */}
+      {/* Right: Notifications & Office Account */}
       <div className="header-right" style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-        {!isRegistrar && onNavigate && (
-          <button
-            type="button"
-            className="bell-btn-modern"
-            onClick={() => onNavigate('registrar-requests')}
-            aria-label="Registrar Requests"
-            title="Registrar Requests"
-            style={{ position: 'relative' }}
-          >
-            <ClipboardList size={18} />
-            {pendingRecordsCount > 0 && (
-              <span
-                style={{
-                  position: 'absolute',
-                  top: '-4px',
-                  right: '-4px',
-                  background: '#0e8345',
-                  color: '#ffffff',
-                  borderRadius: '999px',
-                  fontSize: '0.65rem',
-                  fontWeight: 700,
-                  padding: '1px 5px',
-                  lineHeight: 1.3
-                }}
-              >
-                {pendingRecordsCount}
-              </span>
-            )}
-          </button>
-        )}
-
         {/* Notifications */}
         <div style={{ position: 'relative' }}>
           <button

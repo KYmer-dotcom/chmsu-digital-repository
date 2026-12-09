@@ -21,16 +21,15 @@ export default function UploadWizardView({
   const [currentStep, setCurrentStep] = useState(1);
   const fileInputRef = useRef(null);
 
-  const [recordScope, setRecordScope] = useState('Official'); // 'Official' | 'Student'
   const officeList = departments.filter((d) => d.type !== 'Academic');
-  const defaultOfficialCats = [
-    { name: 'Travel Orders', defaultRetention: '5-Year Administrative', scope: 'Official' },
-    { name: 'Policies', defaultRetention: 'Permanent Archival', scope: 'Official' },
-    { name: 'Memo', defaultRetention: '5-Year Administrative', scope: 'Official' },
-    { name: 'Manuals', defaultRetention: '5-Year Administrative', scope: 'Official' }
-  ];
-  const allCats = categories.length > 0 ? categories : defaultOfficialCats;
-  const catList = allCats.filter((c) => (c.scope || 'Official') === recordScope);
+  const catList = categories.length > 0
+    ? categories
+    : [
+        { name: 'Travel Orders', defaultRetention: '5-Year Administrative' },
+        { name: 'Policies', defaultRetention: 'Permanent Archival' },
+        { name: 'Memo', defaultRetention: '5-Year Administrative' },
+        { name: 'Manuals', defaultRetention: '5-Year Administrative' }
+      ];
 
   // Single Document Upload States
   const [referenceNo, setReferenceNo] = useState('');
@@ -174,50 +173,6 @@ export default function UploadWizardView({
         {currentStep === 1 && (
           <div className="upload-step-content" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '24px', alignItems: 'start' }}>
             <div>
-              <div className="form-group">
-                <label className="form-label">Record Classification <span className="req">*</span></label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRecordScope('Official');
-                      setCategory('');
-                    }}
-                    style={{
-                      padding: '9px 12px',
-                      borderRadius: '8px',
-                      fontSize: '0.84rem',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      border: recordScope === 'Official' ? '1.5px solid #0e8345' : '1px solid #cbd5e1',
-                      background: recordScope === 'Official' ? '#ecfdf5' : '#ffffff',
-                      color: recordScope === 'Official' ? '#047857' : '#475569'
-                    }}
-                  >
-                    Official Document
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRecordScope('Student');
-                      setCategory('');
-                    }}
-                    style={{
-                      padding: '9px 12px',
-                      borderRadius: '8px',
-                      fontSize: '0.84rem',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      border: recordScope === 'Student' ? '1.5px solid #0e8345' : '1px solid #cbd5e1',
-                      background: recordScope === 'Student' ? '#ecfdf5' : '#ffffff',
-                      color: recordScope === 'Student' ? '#047857' : '#475569'
-                    }}
-                  >
-                    Student Record
-                  </button>
-                </div>
-              </div>
-
               <div className="form-group">
                 <label className="form-label">Control Number (Unique & Manual) <span className="req">*</span></label>
                 <input
@@ -421,9 +376,6 @@ export default function UploadWizardView({
 
                 <span style={{ color: '#64748b', fontWeight: 600 }}>Document Owner:</span>
                 <span>{documentOwner.trim() || 'Not specified'}</span>
-
-                <span style={{ color: '#64748b', fontWeight: 600 }}>Classification:</span>
-                <span>{recordScope === 'Student' ? 'Student Record' : 'Official Document'}</span>
 
                 <span style={{ color: '#64748b', fontWeight: 600 }}>Category / Type:</span>
                 <span>{category} • {docType}</span>

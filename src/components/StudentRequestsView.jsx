@@ -301,11 +301,6 @@ export default function StudentRequestsView({
                     <td>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                         {getStatusBadge(req.status)}
-                        {req.requestedFromRecords && !req.verified && (
-                          <span style={{ fontSize: '0.72rem', color: '#b45309', display: 'inline-flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}>
-                            <Clock size={12} color="#d97706" /> Waiting on Records Office
-                          </span>
-                        )}
                         {req.verified && (
                           <span style={{ fontSize: '0.72rem', color: '#047857', display: 'inline-flex', alignItems: 'center', gap: '3px', fontWeight: 600, whiteSpace: 'nowrap' }}>
                             <ShieldCheck size={12} color="#10b981" /> Verified
@@ -332,53 +327,29 @@ export default function StudentRequestsView({
                           </button>
                         )}
 
-                        {/* Step 2: In Review -> Verify against Repository Archive (or Request File from Records Office) */}
+                        {/* Step 2: In Review -> Verify against Repository Archive */}
                         {req.status === 'Processing' && !req.verified && (
-                          <>
-                            <button 
-                              className="btn-status-action"
-                              style={{
-                                background: '#ecfdf5',
-                                color: '#0e8345',
-                                border: '1px solid #86efac',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                fontWeight: 600,
-                                whiteSpace: 'nowrap'
-                              }}
-                              onClick={() => {
-                                setVerifyingRequest(req);
-                                setSelectedVerifyDocId(req.verifiedDocumentId || null);
-                              }}
-                              title="Verify requester records against Registrar archived records"
-                            >
-                              <ShieldCheck size={14} color="#0e8345" />
-                              <span>Verify Archive</span>
-                            </button>
-                            {!req.requestedFromRecords && onRequestFromRecords && (
-                              <button
-                                className="btn-status-action"
-                                style={{
-                                  background: '#fffbeb',
-                                  color: '#b45309',
-                                  border: '1px solid #fde68a',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  fontWeight: 600,
-                                  whiteSpace: 'nowrap'
-                                }}
-                                onClick={() => {
-                                  setRequestingFileReq(req);
-                                  setRequestFileNote(`Need archived copy for ${req.studentName} (${req.documentType})`);
-                                }}
-                                title="Request missing file from Records Management Office"
-                              >
-                                Request File
-                              </button>
-                            )}
-                          </>
+                          <button 
+                            className="btn-status-action"
+                            style={{
+                              background: '#ecfdf5',
+                              color: '#0e8345',
+                              border: '1px solid #86efac',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontWeight: 600,
+                              whiteSpace: 'nowrap'
+                            }}
+                            onClick={() => {
+                              setVerifyingRequest(req);
+                              setSelectedVerifyDocId(req.verifiedDocumentId || null);
+                            }}
+                            title="Verify requester records against Registrar archived records"
+                          >
+                            <ShieldCheck size={14} color="#0e8345" />
+                            <span>Verify Archive</span>
+                          </button>
                         )}
 
                         {req.status === 'Processing' && req.verified && (

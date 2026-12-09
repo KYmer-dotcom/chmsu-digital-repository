@@ -278,85 +278,7 @@ app.delete('/api/departments/:code', (req, res) => {
   res.json({ success: true, message: `Department ${code} removed.` });
 });
 
-// 2c. Courses Management (with Live Request Counts)
-app.get('/api/courses', (req, res) => {
-  const courses = db.prepare(`
-    SELECT c.code, c.name, c.college, COUNT(r.id) as count
-    FROM courses c
-    LEFT JOIN student_requests r ON r.program = c.name
-    GROUP BY c.code
-    ORDER BY c.name
-  `).all();
-  res.json(courses);
-});
-
-app.post('/api/courses', (req, res) => {
-  const { code, name, college } = req.body;
-  if (!code || !name || !college) {
-    return res.status(400).json({ success: false, message: 'Code, course name, and college are required.' });
-  }
-  const cleanCode = code.trim().toUpperCase();
-  const cleanName = name.trim();
-  const cleanCollege = college.trim();
-  try {
-    db.prepare('INSERT INTO courses (code, name, college) VALUES (?, ?, ?)').run(cleanCode, cleanName, cleanCollege);
-    db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
-      'COURSE_CREATED',
-      'Records Management Office',
-      `Added course ${cleanCode}: "${cleanName}" (${cleanCollege}).`
-    );
-    res.status(201).json({ success: true, course: { code: cleanCode, name: cleanName, college: cleanCollege, count: 0 } });
-  } catch (err) {
-    res.status(400).json({ success: false, message: err.message });
-  }
-});
-
-app.put('/api/courses/:code', (req, res) => {
-  const origCode = req.params.code;
-  const existing = db.prepare('SELECT * FROM courses WHERE code = ?').get(origCode);
-  if (!existing) return res.status(404).json({ success: false, message: 'Course not found.' });
-
-  const nextCode = (req.body.code ?? existing.code).trim().toUpperCase();
-  const nextName = (req.body.name ?? existing.name).trim();
-  const nextCollege = (req.body.college ?? existing.college).trim();
-
-  try {
-    db.prepare('UPDATE courses SET code = ?, name = ?, college = ? WHERE code = ?').run(nextCode, nextName, nextCollege, origCode);
-    if (nextName !== existing.name) {
-      db.prepare('UPDATE student_requests SET program = ? WHERE program = ?').run(nextName, existing.name);
-    }
-    db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
-      'COURSE_UPDATED',
-      'Records Management Office',
-      `Updated course ${origCode} to ${nextCode}: "${nextName}".`
-    );
-    res.json({ success: true, course: { code: nextCode, name: nextName, college: nextCollege } });
-  } catch (err) {
-    res.status(400).json({ success: false, message: err.message });
-  }
-});
-
-app.delete('/api/courses/:code', (req, res) => {
-  const code = req.params.code;
-  const existing = db.prepare('SELECT * FROM courses WHERE code = ?').get(code);
-  if (!existing) return res.status(404).json({ success: false, message: 'Course not found.' });
-
-  const reqCount = db.prepare('SELECT COUNT(*) as count FROM student_requests WHERE program = ?').get(existing.name).count;
-  if (reqCount > 0) {
-    return res.status(409).json({
-      success: false,
-      message: `Cannot delete "${existing.name}" because ${reqCount} student request(s) reference it.`
-    });
-  }
-
-  db.prepare('DELETE FROM courses WHERE code = ?').run(code);
-  db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
-    'COURSE_DELETED',
-    'Records Management Office',
-    `Removed course ${existing.code}: "${existing.name}".`
-  );
-  res.json({ success: true, message: `Course ${code} removed.` });
-});
+// 3. Documents CRUD
 
 // 4. Documents (CRUD + Real File Storage)
 app.get('/api/documents', (req, res) => {
@@ -908,7 +830,6 @@ app.delete('/api/requests/:id', (req, res) => {
 app.get('/api/categories', (req, res) => {
   const categories = db.prepare(`
     SELECT c.id, c.name, c.description, c.default_retention as defaultRetention,
-           COALESCE(c.scope, 'Official') as scope,
            COUNT(d.id) as count
     FROM categories c
     LEFT JOIN documents d ON d.category = c.name
@@ -919,20 +840,19 @@ app.get('/api/categories', (req, res) => {
 });
 
 app.post('/api/categories', (req, res) => {
-  const { name, description, defaultRetention, scope } = req.body;
+  const { name, description, defaultRetention } = req.body;
   if (!name) return res.status(400).json({ success: false, message: 'Category name is required.' });
 
   const retention = defaultRetention || '5-Year Administrative';
-  const catScope = scope === 'Student' ? 'Student' : 'Official';
-  const result = db.prepare('INSERT INTO categories (name, description, default_retention, scope, count) VALUES (?, ?, ?, ?, 0)').run(name.trim(), description || '', retention, catScope);
+  const result = db.prepare('INSERT INTO categories (name, description, default_retention, count) VALUES (?, ?, ?, 0)').run(name.trim(), description || '', retention);
   db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
     'CATEGORY_CREATED',
     'Records Management Office',
-    `Created ${catScope} category "${name.trim()}".`
+    `Created category "${name.trim()}".`
   );
   res.status(201).json({
     success: true,
-    category: { id: Number(result.lastInsertRowid), name: name.trim(), description: description || '', defaultRetention: retention, scope: catScope, count: 0 }
+    category: { id: Number(result.lastInsertRowid), name: name.trim(), description: description || '', defaultRetention: retention, count: 0 }
   });
 });
 
@@ -941,13 +861,12 @@ app.put('/api/categories/:id', (req, res) => {
   const existing = db.prepare('SELECT * FROM categories WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ success: false, message: 'Category not found.' });
 
-  const { name, description, defaultRetention, scope } = req.body;
+  const { name, description, defaultRetention } = req.body;
   const nextName = (name ?? existing.name).trim();
   const nextDesc = description ?? existing.description;
   const nextRetention = defaultRetention ?? existing.default_retention;
-  const nextScope = scope === 'Student' ? 'Student' : (scope === 'Official' ? 'Official' : (existing.scope || 'Official'));
 
-  db.prepare('UPDATE categories SET name = ?, description = ?, default_retention = ?, scope = ? WHERE id = ?').run(nextName, nextDesc, nextRetention, nextScope, id);
+  db.prepare('UPDATE categories SET name = ?, description = ?, default_retention = ? WHERE id = ?').run(nextName, nextDesc, nextRetention, id);
   if (nextName !== existing.name) {
     db.prepare('UPDATE documents SET category = ? WHERE category = ?').run(nextName, existing.name);
   }
@@ -959,7 +878,7 @@ app.put('/api/categories/:id', (req, res) => {
     'Records Management Office',
     `Updated category #${id} to "${nextName}".`
   );
-  res.json({ success: true, category: { id, name: nextName, description: nextDesc, defaultRetention: nextRetention, scope: nextScope, count: liveCount } });
+  res.json({ success: true, category: { id, name: nextName, description: nextDesc, defaultRetention: nextRetention, count: liveCount } });
 });
 
 app.delete('/api/categories/:id', (req, res) => {
