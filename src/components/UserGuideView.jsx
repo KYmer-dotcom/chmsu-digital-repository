@@ -6,7 +6,7 @@ export default function UserGuideView() {
   const [activeTopic, setActiveTopic] = useState('getting-started');
   const [searchGuide, setSearchGuide] = useState('');
 
-  const filteredTopics = userGuideTopics.filter(t => 
+  const filteredTopics = userGuideTopics.filter(t =>
     t.title.toLowerCase().includes(searchGuide.toLowerCase())
   );
 
@@ -72,12 +72,12 @@ export default function UserGuideView() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   {[
                     { num: 1, title: 'System Overview', desc: 'Understanding repository architecture, Talisay campus archiving objectives, and preservation guidelines.' },
-                    { num: 2, title: 'Logging In', desc: 'Single Sign-On using your official university @chmsu.edu.ph Google account or local repository credentials.' },
+                    { num: 2, title: 'Logging In', desc: 'Sign in using your official Records Management Office or Registrar Office credentials.' },
                     { num: 3, title: 'User Roles and Permissions', desc: 'Explaining access levels: Records Management Office and Office of the University Registrar.' },
                     { num: 4, title: 'Dashboard Overview', desc: 'How to monitor real-time statistics, document storage quotas, recent activities, and category breakdowns.' },
                     { num: 5, title: 'Basic Navigation', desc: 'Quick shortcuts, sidebar toggling, fuzzy search bar, and instant download actions.' },
                   ].map((item) => (
-                    <div 
+                    <div
                       key={item.num}
                       style={{
                         display: 'flex',
@@ -89,11 +89,11 @@ export default function UserGuideView() {
                         border: '1px solid #e2e8f0'
                       }}
                     >
-                      <span style={{ 
-                        fontWeight: 700, 
-                        color: '#0f382c', 
-                        minWidth: '24px', 
-                        fontSize: '0.9rem' 
+                      <span style={{
+                        fontWeight: 700,
+                        color: '#0f382c',
+                        minWidth: '24px',
+                        fontSize: '0.9rem'
                       }}>
                         {item.num}.
                       </span>

@@ -297,17 +297,12 @@ export default function App() {
 
   const handleLogout = () => {
     clearCurrentSession();
+    setSearchQuery('');
+    setDocCategoryFilter('All');
+    setDocDepartmentFilter('All');
+    setSelectedDocForModal(null);
     setIsAuthenticated(false);
     showToast('You have signed out.');
-  };
-
-  const handleSwitchOffice = (targetUsername) => {
-    const targetUser = initialAccounts.find(acc => acc.username === targetUsername) || initialAccounts[0];
-    setCurrentUser(targetUser);
-    localStorage.setItem('chmsu_current_session', JSON.stringify(targetUser));
-    setCurrentView('dashboard');
-    refreshAllFromDatabase();
-    showToast(`Switched workspace to ${targetUser.name}`);
   };
 
   // If user is on the Login Screen
@@ -363,7 +358,6 @@ export default function App() {
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
           onLogout={handleLogout}
-          onSwitchOffice={handleSwitchOffice}
           currentUser={currentUser}
           auditLogs={auditLogs}
           onNavigate={setCurrentView}
