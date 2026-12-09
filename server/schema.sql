@@ -53,7 +53,6 @@ CREATE TABLE IF NOT EXISTS documents (
   is_locked INTEGER DEFAULT 0,
   on_hold INTEGER DEFAULT 0,
   hold_reason TEXT,
-  current_version INTEGER DEFAULT 1,
   extracted_text TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
@@ -96,21 +95,7 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT NOT NULL
 );
 
--- 8. Document Version History Table
-CREATE TABLE IF NOT EXISTS document_versions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  document_id INTEGER NOT NULL,
-  version_number INTEGER NOT NULL,
-  file_path TEXT,
-  size TEXT NOT NULL,
-  size_bytes INTEGER DEFAULT 0,
-  checksum_sha256 TEXT,
-  notes TEXT,
-  uploaded_by TEXT NOT NULL,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-
--- 9. Degree Courses Table
+-- 8. Degree Courses Table
 CREATE TABLE IF NOT EXISTS courses (
   code TEXT PRIMARY KEY,
   name TEXT UNIQUE NOT NULL,

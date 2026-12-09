@@ -113,7 +113,6 @@ function formatDocRow(d) {
     isLocked: Boolean(d.is_locked),
     onHold: Boolean(d.on_hold),
     holdReason: d.hold_reason || '',
-    currentVersion: d.current_version || 1,
     extractedText: d.extracted_text ? d.extracted_text.slice(0, 5000) : ''
   };
 }
@@ -448,8 +447,8 @@ app.post('/api/documents', upload.single('file'), async (req, res) => {
   }
 
   const result = db.prepare(`
-    INSERT INTO documents (title, category, department, type, date_uploaded, document_date, size, size_bytes, uploaded_by, document_owner, description, year, retention_status, confidentiality, file_path, checksum_sha256, current_version, extracted_text)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+    INSERT INTO documents (title, category, department, type, date_uploaded, document_date, size, size_bytes, uploaded_by, document_owner, description, year, retention_status, confidentiality, file_path, checksum_sha256, extracted_text)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     title.trim(),
     category,
@@ -474,14 +473,6 @@ app.post('/api/documents', upload.single('file'), async (req, res) => {
   const generatedRef = trimmedRef;
   db.prepare('UPDATE documents SET reference_no = ? WHERE id = ?').run(generatedRef, newDocId);
 
-  // Record v1 in document_versions if file attached
-  if (filePath) {
-    db.prepare(`
-      INSERT INTO document_versions (document_id, version_number, file_path, size, size_bytes, checksum_sha256, notes, uploaded_by)
-      VALUES (?, 1, ?, ?, ?, ?, ?, ?)
-    `).run(newDocId, filePath, formattedSize, fileBytes, checksumSha256, 'Initial archival upload (v1)', uploadedBy || 'Records Officer');
-  }
-
   const savedRow = db.prepare('SELECT * FROM documents WHERE id = ?').get(newDocId);
 
   db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
@@ -491,80 +482,6 @@ app.post('/api/documents', upload.single('file'), async (req, res) => {
   );
 
   res.status(201).json({ success: true, document: formatDocRow(savedRow) });
-});
-
-// Document Versioning Endpoints
-app.get('/api/documents/:id/versions', (req, res) => {
-  const id = Number(req.params.id);
-  const versions = db.prepare('SELECT * FROM document_versions WHERE document_id = ? ORDER BY version_number DESC').all(id);
-  res.json(versions.map(v => ({
-    id: v.id,
-    documentId: v.document_id,
-    versionNumber: v.version_number,
-    size: v.size,
-    checksumSha256: v.checksum_sha256,
-    notes: v.notes,
-    uploadedBy: v.uploaded_by,
-    createdAt: v.created_at,
-    hasFile: Boolean(v.file_path && fs.existsSync(v.file_path))
-  })));
-});
-
-app.post('/api/documents/:id/versions', upload.single('file'), async (req, res) => {
-  const id = Number(req.params.id);
-  const existing = db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
-  if (!existing) return res.status(404).json({ success: false, message: 'Document not found.' });
-  if (existing.is_locked === 1) {
-    return res.status(403).json({ success: false, message: 'Record is locked. Unlock it before uploading a new version.' });
-  }
-  if (!req.file) return res.status(400).json({ success: false, message: 'A file is required to create a new version.' });
-
-  // Ensure v1 exists in document_versions if original had a file
-  const existingVersionsCount = db.prepare('SELECT COUNT(*) as count FROM document_versions WHERE document_id = ?').get(id).count;
-  if (existingVersionsCount === 0 && existing.file_path) {
-    db.prepare(`
-      INSERT INTO document_versions (document_id, version_number, file_path, size, size_bytes, checksum_sha256, notes, uploaded_by)
-      VALUES (?, 1, ?, ?, ?, ?, ?, ?)
-    `).run(id, existing.file_path, existing.size, existing.size_bytes || 0, existing.checksum_sha256, 'Original archived file (v1)', existing.uploaded_by);
-  }
-
-  const nextVersion = (existing.current_version || 1) + 1;
-  const fileBytes = req.file.size;
-  const formattedSize = fileBytes >= 1024 * 1024 ? `${(fileBytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(fileBytes / 1024))} KB`;
-  const checksumSha256 = crypto.createHash('sha256').update(fs.readFileSync(req.file.path)).digest('hex');
-  const extractedText = await extractPdfText(req.file.path);
-  const notes = req.body.notes || `Revised edition (v${nextVersion})`;
-  const uploadedBy = req.body.uploadedBy || 'Records Officer';
-
-  db.prepare(`
-    INSERT INTO document_versions (document_id, version_number, file_path, size, size_bytes, checksum_sha256, notes, uploaded_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, nextVersion, req.file.path, formattedSize, fileBytes, checksumSha256, notes, uploadedBy);
-
-  db.prepare(`
-    UPDATE documents
-    SET file_path = ?, size = ?, size_bytes = ?, checksum_sha256 = ?, current_version = ?, extracted_text = ?
-    WHERE id = ?
-  `).run(req.file.path, formattedSize, fileBytes, checksumSha256, nextVersion, extractedText, id);
-
-  const updatedDoc = db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
-
-  db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
-    'DOCUMENT_VERSION_UPLOADED',
-    'Records Management Office',
-    `Uploaded v${nextVersion} for ${updatedDoc.reference_no || '#' + id} ("${updatedDoc.title}").`
-  );
-
-  res.status(201).json({ success: true, document: formatDocRow(updatedDoc) });
-});
-
-app.get('/api/documents/:id/versions/:versionId/file', (req, res) => {
-  const version = db.prepare('SELECT v.*, d.title FROM document_versions v JOIN documents d ON d.id = v.document_id WHERE v.id = ? AND v.document_id = ?').get(Number(req.params.versionId), Number(req.params.id));
-  if (!version || !version.file_path || !fs.existsSync(version.file_path)) {
-    return res.status(404).json({ success: false, message: 'Version file not found.' });
-  }
-  const ext = path.extname(version.file_path) || '.pdf';
-  res.download(path.resolve(version.file_path), `${version.title}_v${version.version_number}${ext}`);
 });
 
 // Verify SHA-256 file integrity
@@ -873,8 +790,8 @@ app.post('/api/requests/:id/fulfill', upload.single('file'), async (req, res) =>
     const checksumSha256 = filePath ? encryptFileInPlace(filePath) : null;
 
     const result = db.prepare(`
-      INSERT INTO documents (title, category, department, type, date_uploaded, document_date, size, size_bytes, uploaded_by, description, year, retention_status, confidentiality, file_path, checksum_sha256, current_version, extracted_text)
-      VALUES (?, ?, ?, 'PDF', ?, ?, ?, ?, 'Records Officer', ?, ?, 'Permanent Archival', 'Internal', ?, ?, 1, ?)
+      INSERT INTO documents (title, category, department, type, date_uploaded, document_date, size, size_bytes, uploaded_by, description, year, retention_status, confidentiality, file_path, checksum_sha256, extracted_text)
+      VALUES (?, ?, ?, 'PDF', ?, ?, ?, ?, 'Records Officer', ?, ?, 'Permanent Archival', 'Internal', ?, ?, ?)
     `).run(
       title,
       category,
@@ -893,12 +810,6 @@ app.post('/api/requests/:id/fulfill', upload.single('file'), async (req, res) =>
     const newDocId = Number(result.lastInsertRowid);
     const generatedRef = `RMO-${docYear}-${String(newDocId).padStart(4, '0')}`;
     db.prepare('UPDATE documents SET reference_no = ? WHERE id = ?').run(generatedRef, newDocId);
-    if (filePath) {
-      db.prepare(`
-        INSERT INTO document_versions (document_id, version_number, file_path, size, size_bytes, checksum_sha256, notes, uploaded_by)
-        VALUES (?, 1, ?, ?, ?, ?, ?, 'Records Officer')
-      `).run(newDocId, filePath, formattedSize, fileBytes, checksumSha256, `Uploaded to fulfill ${id}`);
-    }
     linkedDoc = formatDocRow(db.prepare('SELECT * FROM documents WHERE id = ?').get(newDocId));
   }
 

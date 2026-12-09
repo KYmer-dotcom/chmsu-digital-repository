@@ -245,32 +245,6 @@ export const api = {
     }
   },
 
-  async getDocumentVersions(id) {
-    try {
-      const res = await authFetch(`${API_BASE}/documents/${id}/versions`);
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('API getDocumentVersions failed.');
-    }
-    return [];
-  },
-
-  async uploadDocumentVersion(id, file, notes, uploadedBy) {
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      if (notes) formData.append('notes', notes);
-      if (uploadedBy) formData.append('uploadedBy', uploadedBy);
-      const res = await authFetch(`${API_BASE}/documents/${id}/versions`, {
-        method: 'POST',
-        body: formData
-      });
-      return await res.json();
-    } catch (e) {
-      return { success: false, message: 'Version upload failed.' };
-    }
-  },
-
   // Student Requests CRUD
   async getStudentRequests() {
     try {

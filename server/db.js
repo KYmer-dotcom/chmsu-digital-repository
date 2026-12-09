@@ -61,9 +61,6 @@ export function initDatabase() {
   if (!docCols.some((c) => c.name === 'hold_reason')) {
     db.exec("ALTER TABLE documents ADD COLUMN hold_reason TEXT");
   }
-  if (!docCols.some((c) => c.name === 'current_version')) {
-    db.exec("ALTER TABLE documents ADD COLUMN current_version INTEGER DEFAULT 1");
-  }
   if (!docCols.some((c) => c.name === 'extracted_text')) {
     db.exec("ALTER TABLE documents ADD COLUMN extracted_text TEXT");
   }
@@ -184,6 +181,9 @@ export function initDatabase() {
   db.exec("UPDATE audit_logs SET details = REPLACE(details, ' (undefined)', '') WHERE details LIKE '%(undefined)%'");
   db.exec("UPDATE audit_logs SET office = 'Records Management Office' WHERE office = 'Records Office'");
   db.exec("UPDATE audit_logs SET office = 'Office of the Registrar' WHERE office = 'Registrar'");
+
+  // Remove deprecated document_versions table
+  db.exec('DROP TABLE IF EXISTS document_versions');
 
   // Hash any plain-text passwords in accounts table with scrypt + random salt
   const allAccounts = db.prepare('SELECT id, password FROM accounts').all();
