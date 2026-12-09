@@ -181,7 +181,7 @@ export default function UploadWizardView({
                   style={{ fontFamily: 'monospace', textTransform: 'uppercase' }}
                   placeholder="Enter unique control number (e.g. RMO-2026-0021)"
                   value={referenceNo}
-                  onChange={(e) => setReferenceNo(e.target.value.toUpperCase())}
+                  onChange={(e) => setReferenceNo(e.target.value.replace(/\s+/g, '-').toUpperCase())}
                 />
               </div>
 
