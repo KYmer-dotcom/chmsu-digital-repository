@@ -16,14 +16,28 @@ import AuditLogsView from './components/AuditLogsView';
 import DocumentModal from './components/DocumentModal';
 import StudentRequestsView from './components/StudentRequestsView';
 import RegistrarRequestsView from './components/RegistrarRequestsView';
-import { clearCurrentSession, initialAccounts } from './data/accountsDb';
 import { CheckCircle2 } from 'lucide-react';
 import { api } from './services/api';
 
+function getSavedSessionUser() {
+  try {
+    const raw = localStorage.getItem('chmsu_current_session');
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
-  const [currentUser, setCurrentUser] = useState(null);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [currentView, setCurrentView] = useState('dashboard');
+  const [currentUser, setCurrentUser] = useState(() => getSavedSessionUser());
+  const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(getSavedSessionUser()));
+  const [currentView, setCurrentView] = useState(() => sessionStorage.getItem('chmsu_current_view') || 'dashboard');
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('chmsu_current_view', currentView);
+    } catch { /* ignore */ }
+  }, [currentView]);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [docCategoryFilter, setDocCategoryFilter] = useState('All');
@@ -327,7 +341,9 @@ export default function App() {
   };
 
   const handleLogout = () => {
-    clearCurrentSession();
+    localStorage.removeItem('chmsu_current_session');
+    sessionStorage.removeItem('chmsu_current_view');
+    setCurrentUser(null);
     setSearchQuery('');
     setDocCategoryFilter('All');
     setDocDepartmentFilter('All');
