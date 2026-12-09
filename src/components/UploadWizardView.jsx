@@ -198,7 +198,7 @@ export default function UploadWizardView({
 
               <div className="form-group">
                 <label className="form-label">Document Title <span className="req">*</span></label>
-                <input type="text" className="form-input" placeholder="Enter document title" value={title} onChange={(e) => setTitle(e.target.value)} />
+                <input type="text" className="form-input" placeholder="Enter document title" value={title} onChange={(e) => setTitle(toTitleCase(e.target.value))} />
               </div>
 
               {isDuplicateTitle && (
