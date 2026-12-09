@@ -5,6 +5,10 @@ import confetti from 'canvas-confetti';
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const ALLOWED_EXTS = ['.pdf', '.docx', '.doc', '.xlsx', '.xls'];
 
+function toTitleCase(value) {
+  return value.replace(/(^|\s)([a-zA-Z])/g, (match, space, letter) => `${space}${letter.toUpperCase()}`);
+}
+
 export default function UploadWizardView({
   departments = [],
   categories = [],
@@ -243,7 +247,7 @@ export default function UploadWizardView({
 
                 <div className="form-group">
                   <label className="form-label">Uploaded By <span className="req">*</span></label>
-                  <input type="text" className="form-input" placeholder="Name of uploader" value={author} onChange={(e) => setAuthor(e.target.value)} />
+                  <input type="text" className="form-input" placeholder="Name of uploader" value={author} onChange={(e) => setAuthor(toTitleCase(e.target.value))} />
                 </div>
               </div>
 
@@ -254,7 +258,7 @@ export default function UploadWizardView({
                   className="form-input"
                   placeholder="Enter document owner (e.g. Dr. Juan Dela Cruz)"
                   value={documentOwner}
-                  onChange={(e) => setDocumentOwner(e.target.value)}
+                  onChange={(e) => setDocumentOwner(toTitleCase(e.target.value))}
                 />
               </div>
 
