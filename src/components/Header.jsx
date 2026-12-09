@@ -251,34 +251,26 @@ export default function Header({
         {!isRegistrar && onNavigate && (
           <button
             type="button"
+            className="bell-btn-modern"
             onClick={() => onNavigate('registrar-requests')}
-            title="Incoming Registrar Document Requests"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 12px',
-              borderRadius: '8px',
-              border: '1px solid #cbd5e1',
-              background: '#ffffff',
-              color: '#0f172a',
-              fontSize: '0.82rem',
-              fontWeight: 600,
-              cursor: 'pointer'
-            }}
+            aria-label="Registrar Requests"
+            title="Registrar Requests"
+            style={{ position: 'relative' }}
           >
-            <ClipboardList size={15} color="#0e8345" />
-            <span>Registrar Requests</span>
+            <ClipboardList size={18} />
             {pendingRecordsCount > 0 && (
               <span
                 style={{
+                  position: 'absolute',
+                  top: '-4px',
+                  right: '-4px',
                   background: '#0e8345',
                   color: '#ffffff',
                   borderRadius: '999px',
-                  fontSize: '0.7rem',
+                  fontSize: '0.65rem',
                   fontWeight: 700,
-                  padding: '1px 7px',
-                  lineHeight: 1.4
+                  padding: '1px 5px',
+                  lineHeight: 1.3
                 }}
               >
                 {pendingRecordsCount}
