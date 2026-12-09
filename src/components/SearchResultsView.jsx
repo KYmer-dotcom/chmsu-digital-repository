@@ -50,6 +50,7 @@ export default function SearchResultsView({
         doc.title.toLowerCase().includes(qLower) ||
         (doc.description && doc.description.toLowerCase().includes(qLower)) ||
         (doc.department && doc.department.toLowerCase().includes(qLower)) ||
+        (doc.documentOwner && doc.documentOwner.toLowerCase().includes(qLower)) ||
         (doc.uploadedBy && doc.uploadedBy.toLowerCase().includes(qLower)) ||
         (doc.extractedText && doc.extractedText.toLowerCase().includes(qLower)) ||
         doc.category.toLowerCase().includes(qLower);

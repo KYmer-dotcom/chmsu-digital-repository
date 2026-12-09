@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS documents (
   size TEXT NOT NULL,
   size_bytes INTEGER DEFAULT 0,
   uploaded_by TEXT NOT NULL,
+  document_owner TEXT DEFAULT '',
   description TEXT,
   year TEXT NOT NULL,
   retention_status TEXT DEFAULT '5-Year Administrative',

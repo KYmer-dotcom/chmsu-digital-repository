@@ -159,6 +159,7 @@ export default function DocumentsView({
         doc.title.toLowerCase().includes(q) ||
         (doc.referenceNo && doc.referenceNo.toLowerCase().includes(q)) ||
         (doc.description && doc.description.toLowerCase().includes(q)) ||
+        (doc.documentOwner && doc.documentOwner.toLowerCase().includes(q)) ||
         (doc.uploadedBy && doc.uploadedBy.toLowerCase().includes(q)) ||
         (doc.extractedText && doc.extractedText.toLowerCase().includes(q));
       if (!hit) return false;
@@ -242,6 +243,7 @@ export default function DocumentsView({
       'File Type': d.type,
       'Date Uploaded': d.dateUploaded,
       'Size': d.size,
+      'Document Owner': d.documentOwner || '',
       'Uploaded By': d.uploadedBy || 'Records Officer',
       'NAP Retention': d.retentionStatus || (d.category === 'Policies' ? 'Permanent Archival' : '5-Year Administrative'),
       'Confidentiality': d.confidentiality || 'Internal'
@@ -255,6 +257,7 @@ export default function DocumentsView({
       'File Type',
       'Date Uploaded',
       'Size',
+      'Document Owner',
       'Uploaded By',
       'NAP Retention',
       'Confidentiality'

@@ -34,6 +34,7 @@ export default function UploadWizardView({
   const [docType, setDocType] = useState('');
   const [department, setDepartment] = useState('');
   const [author, setAuthor] = useState(currentUser?.name || 'Records Officer');
+  const [documentOwner, setDocumentOwner] = useState('');
   const [description, setDescription] = useState('');
   const [selectedFile, setSelectedFile] = useState(null);
   const [documentDate, setDocumentDate] = useState(new Date().toISOString().slice(0, 10));
@@ -118,6 +119,7 @@ export default function UploadWizardView({
             : `${Math.max(1, Math.round(selectedFile.size / 1024))} KB`)
           : '1.5 MB',
         uploadedBy: author.trim() || 'Records Officer',
+        documentOwner: documentOwner.trim(),
         description: description.trim() || 'Official university record archived into CHMSU repository.',
         year: year || String(new Date().getFullYear()),
         documentDate: documentDate || undefined,
@@ -245,6 +247,17 @@ export default function UploadWizardView({
                 </div>
               </div>
 
+              <div className="form-group">
+                <label className="form-label">Document Owner</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Enter document owner (e.g. Dr. Juan Dela Cruz)"
+                  value={documentOwner}
+                  onChange={(e) => setDocumentOwner(e.target.value)}
+                />
+              </div>
+
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label className="form-label">Description</label>
                 <textarea className="form-textarea" rows={3} placeholder="Enter a brief description..." value={description} onChange={(e) => setDescription(e.target.value)} />
@@ -356,6 +369,9 @@ export default function UploadWizardView({
 
                 <span style={{ color: '#64748b', fontWeight: 600 }}>Uploaded By:</span>
                 <span>{author.trim()}</span>
+
+                <span style={{ color: '#64748b', fontWeight: 600 }}>Document Owner:</span>
+                <span>{documentOwner.trim() || 'Not specified'}</span>
 
                 <span style={{ color: '#64748b', fontWeight: 600 }}>Category / Type:</span>
                 <span>{category} • {docType}</span>

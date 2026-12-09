@@ -75,6 +75,7 @@ function formatDocRow(d) {
     size: d.size,
     sizeBytes: d.size_bytes || 0,
     uploadedBy: d.uploaded_by,
+    documentOwner: d.document_owner || '',
     description: d.description,
     year: d.year,
     retentionStatus: d.retention_status,
@@ -373,7 +374,7 @@ app.get('/api/documents/:id/file', (req, res) => {
 
 // Ingest new document (supports multipart FormData with file OR JSON)
 app.post('/api/documents', upload.single('file'), async (req, res) => {
-  const { title, category, department, type, size, uploadedBy, description, year, retentionStatus, documentDate, confidentiality, referenceNo } = req.body;
+  const { title, category, department, type, size, uploadedBy, documentOwner, description, year, retentionStatus, documentDate, confidentiality, referenceNo } = req.body;
   const trimmedRef = (referenceNo || '').trim();
   if (!trimmedRef) {
     return res.status(400).json({ success: false, message: 'A unique Control Number is required.' });
@@ -406,8 +407,8 @@ app.post('/api/documents', upload.single('file'), async (req, res) => {
   }
 
   const result = db.prepare(`
-    INSERT INTO documents (title, category, department, type, date_uploaded, document_date, size, size_bytes, uploaded_by, description, year, retention_status, confidentiality, file_path, checksum_sha256, current_version, extracted_text)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+    INSERT INTO documents (title, category, department, type, date_uploaded, document_date, size, size_bytes, uploaded_by, document_owner, description, year, retention_status, confidentiality, file_path, checksum_sha256, current_version, extracted_text)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
   `).run(
     title.trim(),
     category,
@@ -418,6 +419,7 @@ app.post('/api/documents', upload.single('file'), async (req, res) => {
     formattedSize,
     fileBytes,
     uploadedBy || 'Records Officer',
+    (documentOwner || '').trim(),
     description || 'Official institutional record archived in CHMSU repository.',
     docYear,
     resolvedRetention,
@@ -595,13 +597,14 @@ app.put('/api/documents/:id', (req, res) => {
     return res.status(403).json({ success: false, message: 'Record is locked as an official archive. Unlock it first to edit.' });
   }
 
-  const { title, category, department, type, size, uploadedBy, description, year, retentionStatus, documentDate, confidentiality, referenceNo } = req.body;
+  const { title, category, department, type, size, uploadedBy, documentOwner, description, year, retentionStatus, documentDate, confidentiality, referenceNo } = req.body;
   const nextTitle = (title ?? existing.title).trim();
   const nextCategory = category ?? existing.category;
   const nextDepartment = department ?? existing.department;
   const nextType = type ?? existing.type;
   const nextSize = size ?? existing.size;
   const nextUploadedBy = uploadedBy ?? existing.uploaded_by;
+  const nextDocumentOwner = documentOwner !== undefined ? documentOwner.trim() : (existing.document_owner || '');
   const nextDescription = description ?? existing.description;
   const nextYear = year ?? existing.year;
   const nextRetention = retentionStatus ?? existing.retention_status;
@@ -611,9 +614,9 @@ app.put('/api/documents/:id', (req, res) => {
 
   db.prepare(`
     UPDATE documents
-    SET title = ?, category = ?, department = ?, type = ?, size = ?, uploaded_by = ?, description = ?, year = ?, retention_status = ?, document_date = ?, confidentiality = ?, reference_no = ?
+    SET title = ?, category = ?, department = ?, type = ?, size = ?, uploaded_by = ?, document_owner = ?, description = ?, year = ?, retention_status = ?, document_date = ?, confidentiality = ?, reference_no = ?
     WHERE id = ?
-  `).run(nextTitle, nextCategory, nextDepartment, nextType, nextSize, nextUploadedBy, nextDescription, nextYear, nextRetention, nextDocDate, nextConf, nextRef, id);
+  `).run(nextTitle, nextCategory, nextDepartment, nextType, nextSize, nextUploadedBy, nextDocumentOwner, nextDescription, nextYear, nextRetention, nextDocDate, nextConf, nextRef, id);
 
   const updatedRow = db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
 

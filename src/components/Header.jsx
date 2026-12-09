@@ -40,6 +40,7 @@ export default function Header({
           (doc.referenceNo && doc.referenceNo.toLowerCase().includes(qLower)) ||
           doc.title.toLowerCase().includes(qLower) ||
           (doc.department && doc.department.toLowerCase().includes(qLower)) ||
+          (doc.documentOwner && doc.documentOwner.toLowerCase().includes(qLower)) ||
           (doc.uploadedBy && doc.uploadedBy.toLowerCase().includes(qLower)) ||
           (doc.category && doc.category.toLowerCase().includes(qLower))
         )
@@ -214,7 +215,7 @@ export default function Header({
                           </span>
                         </div>
                         <div style={{ fontSize: '0.75rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {doc.category} • {doc.department || 'Records Management Office'}
+                          {doc.category} • {doc.department || 'Records Management Office'}{doc.documentOwner ? ` • Owner: ${doc.documentOwner}` : ''}
                         </div>
                       </div>
                     </button>

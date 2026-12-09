@@ -66,6 +66,9 @@ export function initDatabase() {
   if (!docCols.some((c) => c.name === 'extracted_text')) {
     db.exec("ALTER TABLE documents ADD COLUMN extracted_text TEXT");
   }
+  if (!docCols.some((c) => c.name === 'document_owner')) {
+    db.exec("ALTER TABLE documents ADD COLUMN document_owner TEXT DEFAULT ''");
+  }
 
   const reqCols = db.prepare("PRAGMA table_info(student_requests)").all();
   if (!reqCols.some((c) => c.name === 'verified_document_id')) {
