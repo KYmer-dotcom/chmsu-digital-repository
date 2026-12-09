@@ -285,7 +285,7 @@ export default function DocumentsView({
   return (
     <div className="page-content">
       <div className="page-header">
-        <h2 className="page-title">{isRegistrar ? 'Archived Records' : 'Documents'}</h2>
+        <h2 className="page-title">{isRegistrar ? 'Archived Records' : 'Repository Files'}</h2>
         <p className="page-subtitle">
           {isRegistrar
             ? 'Browse, inspect, and retrieve official CHMSU Talisay archives for verification'
@@ -296,13 +296,13 @@ export default function DocumentsView({
       {/* Filters & Export Action Bar */}
       <div className="filters-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div className="filter-selects" style={{ flexWrap: 'wrap' }}>
-          <div style={{ position: 'relative', minWidth: '210px' }}>
+          <div style={{ position: 'relative', minWidth: '250px' }}>
             <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
             <input
               type="text"
               className="form-input"
               style={{ paddingLeft: '30px', width: '100%', height: '38px' }}
-              placeholder="Search title, ref no., archivist..."
+              placeholder="Search Control No., title, or uploader..."
               value={searchQuery}
               onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
             />

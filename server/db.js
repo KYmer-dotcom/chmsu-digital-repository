@@ -156,6 +156,30 @@ export function initDatabase() {
     insertSetting.run('public_search', 'false');
     insertSetting.run('session_timeout_min', '15');
   }
+
+  // Ensure courses table exists and seed initial CHMSU courses if empty
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS courses (
+      code TEXT PRIMARY KEY,
+      name TEXT UNIQUE NOT NULL,
+      college TEXT NOT NULL
+    )
+  `);
+  const coursesCount = db.prepare('SELECT COUNT(*) as count FROM courses').get().count;
+  if (coursesCount === 0) {
+    const insertCourse = db.prepare('INSERT INTO courses (code, name, college) VALUES (?, ?, ?)');
+    insertCourse.run('BSIT', 'BS Information Technology', 'College of Industrial Technology / Computer Studies');
+    insertCourse.run('BSCE', 'BS Civil Engineering', 'College of Engineering');
+    insertCourse.run('BSED-ENG', 'BSED Major in English', 'College of Education');
+    insertCourse.run('BSHM', 'BS Hospitality Management', 'College of Business Management and Accountancy');
+    insertCourse.run('BSCRIM', 'BS Criminology', 'College of Criminal Justice');
+    insertCourse.run('BSINDTECH', 'BS Industrial Technology', 'College of Industrial Technology');
+  }
+
+  // Clean up legacy audit log office names and '(undefined)' text
+  db.exec("UPDATE audit_logs SET details = REPLACE(details, ' (undefined)', '') WHERE details LIKE '%(undefined)%'");
+  db.exec("UPDATE audit_logs SET office = 'Records Management Office' WHERE office = 'Records Office'");
+  db.exec("UPDATE audit_logs SET office = 'Office of the Registrar' WHERE office = 'Registrar'");
 }
 
 function seedInitialData() {

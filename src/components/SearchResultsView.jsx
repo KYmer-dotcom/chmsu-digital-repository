@@ -198,9 +198,9 @@ export default function SearchResultsView({
           onChange={(e) => setSelectedYear(e.target.value)}
         >
           <option value="All">All Years</option>
-          <option value="2026">2026</option>
-          <option value="2025">2025</option>
-          <option value="2024">2024</option>
+          {[...new Set(documents.map((d) => d.year).filter(Boolean))].sort().reverse().map((yr) => (
+            <option key={yr} value={yr}>{yr}</option>
+          ))}
         </select>
       </div>
 

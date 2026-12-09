@@ -126,7 +126,7 @@ app.post('/api/auth/login', (req, res) => {
 
   db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
     'OFFICE_LOGIN',
-    account.role,
+    account.role === 'Registrar' ? 'Office of the Registrar' : 'Records Management Office',
     `Office account "${account.name}" logged into session.`
   );
 
@@ -242,6 +242,86 @@ app.delete('/api/departments/:code', (req, res) => {
     `Removed department ${existing.code}: "${existing.name}".`
   );
   res.json({ success: true, message: `Department ${code} removed.` });
+});
+
+// 2c. Courses Management (with Live Request Counts)
+app.get('/api/courses', (req, res) => {
+  const courses = db.prepare(`
+    SELECT c.code, c.name, c.college, COUNT(r.id) as count
+    FROM courses c
+    LEFT JOIN student_requests r ON r.program = c.name
+    GROUP BY c.code
+    ORDER BY c.name
+  `).all();
+  res.json(courses);
+});
+
+app.post('/api/courses', (req, res) => {
+  const { code, name, college } = req.body;
+  if (!code || !name || !college) {
+    return res.status(400).json({ success: false, message: 'Code, course name, and college are required.' });
+  }
+  const cleanCode = code.trim().toUpperCase();
+  const cleanName = name.trim();
+  const cleanCollege = college.trim();
+  try {
+    db.prepare('INSERT INTO courses (code, name, college) VALUES (?, ?, ?)').run(cleanCode, cleanName, cleanCollege);
+    db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
+      'COURSE_CREATED',
+      'Records Management Office',
+      `Added course ${cleanCode}: "${cleanName}" (${cleanCollege}).`
+    );
+    res.status(201).json({ success: true, course: { code: cleanCode, name: cleanName, college: cleanCollege, count: 0 } });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+app.put('/api/courses/:code', (req, res) => {
+  const origCode = req.params.code;
+  const existing = db.prepare('SELECT * FROM courses WHERE code = ?').get(origCode);
+  if (!existing) return res.status(404).json({ success: false, message: 'Course not found.' });
+
+  const nextCode = (req.body.code ?? existing.code).trim().toUpperCase();
+  const nextName = (req.body.name ?? existing.name).trim();
+  const nextCollege = (req.body.college ?? existing.college).trim();
+
+  try {
+    db.prepare('UPDATE courses SET code = ?, name = ?, college = ? WHERE code = ?').run(nextCode, nextName, nextCollege, origCode);
+    if (nextName !== existing.name) {
+      db.prepare('UPDATE student_requests SET program = ? WHERE program = ?').run(nextName, existing.name);
+    }
+    db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
+      'COURSE_UPDATED',
+      'Records Management Office',
+      `Updated course ${origCode} to ${nextCode}: "${nextName}".`
+    );
+    res.json({ success: true, course: { code: nextCode, name: nextName, college: nextCollege } });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+app.delete('/api/courses/:code', (req, res) => {
+  const code = req.params.code;
+  const existing = db.prepare('SELECT * FROM courses WHERE code = ?').get(code);
+  if (!existing) return res.status(404).json({ success: false, message: 'Course not found.' });
+
+  const reqCount = db.prepare('SELECT COUNT(*) as count FROM student_requests WHERE program = ?').get(existing.name).count;
+  if (reqCount > 0) {
+    return res.status(409).json({
+      success: false,
+      message: `Cannot delete "${existing.name}" because ${reqCount} student request(s) reference it.`
+    });
+  }
+
+  db.prepare('DELETE FROM courses WHERE code = ?').run(code);
+  db.prepare('INSERT INTO audit_logs (action, office, details) VALUES (?, ?, ?)').run(
+    'COURSE_DELETED',
+    'Records Management Office',
+    `Removed course ${existing.code}: "${existing.name}".`
+  );
+  res.json({ success: true, message: `Course ${code} removed.` });
 });
 
 // 4. Documents (CRUD + Real File Storage)

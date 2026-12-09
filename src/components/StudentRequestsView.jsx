@@ -24,6 +24,7 @@ import {
 export default function StudentRequestsView({ 
   requests, 
   documents = [],
+  courses = [],
   onUpdateRequestStatus, 
   onAddRequest, 
   onUpdateRequest,
@@ -546,12 +547,19 @@ export default function StudentRequestsView({
                     value={newProgram}
                     onChange={(e) => setNewProgram(e.target.value)}
                   >
-                    <option value="BS Information Technology">BS Information Technology</option>
-                    <option value="BS Civil Engineering">BS Civil Engineering</option>
-                    <option value="BSED Major in English">BSED Major in English</option>
-                    <option value="BS Hospitality Management">BS Hospitality Management</option>
-                    <option value="BS Criminology">BS Criminology</option>
-                    <option value="BS Industrial Technology">BS Industrial Technology</option>
+                    {(courses.length > 0
+                      ? courses.map((c) => c.name)
+                      : [
+                          'BS Information Technology',
+                          'BS Civil Engineering',
+                          'BSED Major in English',
+                          'BS Hospitality Management',
+                          'BS Criminology',
+                          'BS Industrial Technology'
+                        ]
+                    ).map((progName) => (
+                      <option key={progName} value={progName}>{progName}</option>
+                    ))}
                   </select>
                 </div>
                 <div className="form-group">

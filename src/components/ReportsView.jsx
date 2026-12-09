@@ -15,13 +15,36 @@ import {
 import DonutChart from './DonutChart';
 
 const CATEGORY_COLORS = {
+  'Travel Orders': '#d97706',
   Policies: '#0e8345',
-  Reports: '#0284c7',
-  Manuals: '#8b5cf6',
-  Forms: '#f43f5e',
-  Plans: '#f59e0b',
-  Others: '#64748b'
+  Memo: '#0284c7',
+  Manuals: '#7c3aed'
 };
+
+function computeExactPercentages(entries, total) {
+  if (!total || entries.length === 0) return [];
+  const raw = entries.map(([name, count], idx) => {
+    const exact = (count / total) * 100;
+    const floor = Math.floor(exact);
+    return { name, count, floor, rem: exact - floor, idx };
+  });
+  let diff = 100 - raw.reduce((s, r) => s + r.floor, 0);
+  const byRem = [...raw].sort((a, b) => b.rem - a.rem);
+  for (let i = 0; i < diff && i < byRem.length; i++) {
+    byRem[i].floor += 1;
+  }
+  return raw.map((r) => ({ name: r.name, percentage: r.floor, idx: r.idx }));
+}
+
+function getCategoryBadgeClass(category) {
+  switch (category?.toLowerCase()) {
+    case 'travel orders': return 'badge-reports';
+    case 'policies': return 'badge-policies';
+    case 'manuals': return 'badge-manuals';
+    case 'memo': return 'badge-forms';
+    default: return 'badge-others';
+  }
+}
 
 function parseDocSizeMb(doc) {
   if (doc.sizeBytes && doc.sizeBytes > 0) return doc.sizeBytes / (1024 * 1024);
@@ -292,7 +315,7 @@ export default function ReportsView({
     acc[dept] = (acc[dept] || 0) + 1;
     return acc;
   }, {});
-  const barColors = ['#0e8345', '#0284c7', '#8b5cf6', '#f43f5e', '#f59e0b', '#64748b'];
+  const barColors = ['#0e8345', '#0284c7', '#7c3aed', '#d97706', '#e11d48', '#64748b'];
   const collegeHoldings = Object.entries(deptCounts)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 7)
@@ -317,10 +340,10 @@ export default function ReportsView({
     acc[c] = (acc[c] || 0) + 1;
     return acc;
   }, {});
-  const liveDistribution = Object.entries(catCounts).map(([name, count], idx) => ({
-    name,
-    percentage: filteredDocs.length ? Math.round((count / filteredDocs.length) * 100) : 0,
-    color: CATEGORY_COLORS[name] || barColors[idx % barColors.length]
+  const liveDistribution = computeExactPercentages(Object.entries(catCounts), filteredDocs.length).map((item) => ({
+    name: item.name,
+    percentage: item.percentage,
+    color: CATEGORY_COLORS[item.name] || barColors[item.idx % barColors.length]
   }));
 
   // Disposal Schedule (NAP RA 9470)
@@ -521,7 +544,7 @@ export default function ReportsView({
                   <td style={{ fontWeight: 600, color: '#0f172a' }}>{doc.title}</td>
                   <td style={{ color: '#475569' }}>{doc.department || 'Records Office'}</td>
                   <td>
-                    <span className={`badge badge-${doc.category.toLowerCase()}`} style={{ fontSize: '0.74rem' }}>
+                    <span className={`badge ${getCategoryBadgeClass(doc.category)}`} style={{ fontSize: '0.74rem' }}>
                       {doc.category}
                     </span>
                   </td>

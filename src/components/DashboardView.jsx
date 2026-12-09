@@ -17,13 +17,26 @@ import {
 import DonutChart from './DonutChart';
 
 const CATEGORY_COLORS = {
+  'Travel Orders': '#d97706',
   Policies: '#0e8345',
-  Reports: '#0284c7',
-  Manuals: '#8b5cf6',
-  Forms: '#f43f5e',
-  Plans: '#f59e0b',
-  Others: '#64748b'
+  Memo: '#0284c7',
+  Manuals: '#7c3aed'
 };
+
+function computeExactPercentages(entries, total) {
+  if (!total || entries.length === 0) return [];
+  const raw = entries.map(([name, count], idx) => {
+    const exact = (count / total) * 100;
+    const floor = Math.floor(exact);
+    return { name, count, floor, rem: exact - floor, idx };
+  });
+  let diff = 100 - raw.reduce((s, r) => s + r.floor, 0);
+  const byRem = [...raw].sort((a, b) => b.rem - a.rem);
+  for (let i = 0; i < diff && i < byRem.length; i++) {
+    byRem[i].floor += 1;
+  }
+  return raw.map((r) => ({ name: r.name, percentage: r.floor, idx: r.idx }));
+}
 
 function parseDocSizeMb(doc) {
   if (doc.sizeBytes && doc.sizeBytes > 0) return doc.sizeBytes / (1024 * 1024);
@@ -96,11 +109,11 @@ export default function DashboardView({
     acc[cat] = (acc[cat] || 0) + 1;
     return acc;
   }, {});
-  const fallbackPalette = ['#0e8345', '#0284c7', '#8b5cf6', '#f43f5e', '#f59e0b', '#64748b'];
-  const liveDocDistribution = Object.entries(catCounts).map(([name, count], idx) => ({
-    name,
-    percentage: documents.length ? Math.round((count / documents.length) * 100) : 0,
-    color: CATEGORY_COLORS[name] || fallbackPalette[idx % fallbackPalette.length]
+  const fallbackPalette = ['#0e8345', '#0284c7', '#7c3aed', '#d97706', '#e11d48', '#64748b'];
+  const liveDocDistribution = computeExactPercentages(Object.entries(catCounts), documents.length).map((item) => ({
+    name: item.name,
+    percentage: item.percentage,
+    color: CATEGORY_COLORS[item.name] || fallbackPalette[item.idx % fallbackPalette.length]
   }));
 
   const latestBackup = backups[0];
@@ -123,11 +136,10 @@ export default function DashboardView({
 
   const getBadgeClass = (category) => {
     switch (category?.toLowerCase()) {
-      case 'reports': return 'badge-reports';
+      case 'travel orders': return 'badge-reports';
       case 'policies': return 'badge-policies';
       case 'manuals': return 'badge-manuals';
-      case 'forms': return 'badge-forms';
-      case 'plans': return 'badge-plans';
+      case 'memo': return 'badge-forms';
       default: return 'badge-others';
     }
   };

@@ -503,6 +503,53 @@ export const api = {
     }
   },
 
+  // Courses CRUD
+  async getCourses() {
+    try {
+      const res = await fetch(`${API_BASE}/courses`, { signal: AbortSignal.timeout(2000) });
+      if (res.ok) return await res.json();
+    } catch (e) {
+      console.warn('API getCourses failed.');
+    }
+    return null;
+  },
+
+  async createCourse(courseData) {
+    try {
+      const res = await fetch(`${API_BASE}/courses`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(courseData)
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Failed to create course.' };
+    }
+  },
+
+  async updateCourse(origCode, courseData) {
+    try {
+      const res = await fetch(`${API_BASE}/courses/${encodeURIComponent(origCode)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(courseData)
+      });
+      return await res.json();
+    } catch (e) {
+      return { success: false, message: 'Failed to update course.' };
+    }
+  },
+
+  async deleteCourse(code) {
+    try {
+      const res = await fetch(`${API_BASE}/courses/${encodeURIComponent(code)}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, ...data };
+    } catch (e) {
+      return { ok: false, message: 'Failed to delete course.' };
+    }
+  },
+
   // Audit Logs
   async getAuditLogs(limit = 100) {
     try {

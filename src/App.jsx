@@ -35,6 +35,7 @@ export default function App() {
   const [categories, setCategories] = useState([]);
   const [studentRequests, setStudentRequests] = useState([]);
   const [departments, setDepartments] = useState([]);
+  const [courses, setCourses] = useState([]);
   const [settings, setSettings] = useState({});
   const [backups, setBackups] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
@@ -54,11 +55,12 @@ export default function App() {
     const health = await api.checkHealth();
     if (health.isConnected) {
       setIsDbConnected(true);
-      const [dbDocs, dbReqs, dbCats, dbDepts, dbSettings, dbBackups, dbLogs] = await Promise.all([
+      const [dbDocs, dbReqs, dbCats, dbDepts, dbCourses, dbSettings, dbBackups, dbLogs] = await Promise.all([
         api.getDocuments(),
         api.getStudentRequests(),
         api.getCategories(),
         api.getDepartments(),
+        api.getCourses(),
         api.getSettings(),
         api.getBackups(),
         api.getAuditLogs(100)
@@ -67,6 +69,7 @@ export default function App() {
       if (dbReqs) setStudentRequests(dbReqs);
       if (dbCats) setCategories(dbCats);
       if (dbDepts) setDepartments(dbDepts);
+      if (dbCourses) setCourses(dbCourses);
       if (dbSettings) setSettings(dbSettings);
       if (dbBackups) setBackups(dbBackups);
       if (dbLogs) setAuditLogs(dbLogs);
@@ -82,11 +85,12 @@ export default function App() {
       const health = await api.checkHealth();
       if (health.isConnected && isMounted) {
         setIsDbConnected(true);
-        const [dbDocs, dbReqs, dbCats, dbDepts, dbSettings, dbBackups, dbLogs] = await Promise.all([
+        const [dbDocs, dbReqs, dbCats, dbDepts, dbCourses, dbSettings, dbBackups, dbLogs] = await Promise.all([
           api.getDocuments(),
           api.getStudentRequests(),
           api.getCategories(),
           api.getDepartments(),
+          api.getCourses(),
           api.getSettings(),
           api.getBackups(),
           api.getAuditLogs(100)
@@ -95,6 +99,7 @@ export default function App() {
         if (dbReqs && isMounted) setStudentRequests(dbReqs);
         if (dbCats && isMounted) setCategories(dbCats);
         if (dbDepts && isMounted) setDepartments(dbDepts);
+        if (dbCourses && isMounted) setCourses(dbCourses);
         if (dbSettings && isMounted) setSettings(dbSettings);
         if (dbBackups && isMounted) setBackups(dbBackups);
         if (dbLogs && isMounted) setAuditLogs(dbLogs);
@@ -272,6 +277,32 @@ export default function App() {
     return res;
   };
 
+  const handleAddCourse = async (courseData) => {
+    const res = await api.createCourse(courseData);
+    if (res.success && res.course) {
+      setCourses((prev) => [...prev, res.course]);
+      refreshAuditLogs();
+    }
+    return res;
+  };
+
+  const handleUpdateCourse = async (origCode, courseData) => {
+    const res = await api.updateCourse(origCode, courseData);
+    if (res.success && res.course) {
+      await refreshAllFromDatabase();
+    }
+    return res;
+  };
+
+  const handleDeleteCourse = async (code) => {
+    const res = await api.deleteCourse(code);
+    if (res.ok) {
+      setCourses((prev) => prev.filter((c) => c.code !== code));
+      refreshAuditLogs();
+    }
+    return res;
+  };
+
   const handleSaveSettings = async (newSettings) => {
     const res = await api.saveSettings(newSettings);
     if (res.success && res.settings) {
@@ -381,6 +412,7 @@ export default function App() {
             <StudentRequestsView
               requests={studentRequests}
               documents={currentUser?.role === 'Registrar' ? documents.filter((d) => d.confidentiality === 'Public') : documents}
+              courses={courses}
               onUpdateRequestStatus={handleUpdateRequestStatus}
               onAddRequest={handleAddRequest}
               onUpdateRequest={handleUpdateRequest}
@@ -451,12 +483,16 @@ export default function App() {
             <CategoriesView
               categories={categories}
               departments={departments}
+              courses={courses}
               onAddCategory={handleAddCategory}
               onUpdateCategory={handleUpdateCategory}
               onDeleteCategory={handleDeleteCategory}
               onAddDepartment={handleAddDepartment}
               onUpdateDepartment={handleUpdateDepartment}
               onDeleteDepartment={handleDeleteDepartment}
+              onAddCourse={handleAddCourse}
+              onUpdateCourse={handleUpdateCourse}
+              onDeleteCourse={handleDeleteCourse}
               onSelectCategoryFilter={(catName) => {
                 setDocDepartmentFilter('All');
                 setDocCategoryFilter(catName);

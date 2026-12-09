@@ -109,6 +109,13 @@ CREATE TABLE IF NOT EXISTS document_versions (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 9. Degree Courses Table
+CREATE TABLE IF NOT EXISTS courses (
+  code TEXT PRIMARY KEY,
+  name TEXT UNIQUE NOT NULL,
+  college TEXT NOT NULL
+);
+
 -- Indexes for Fast Search & Multi-Parameter Retrieval
 CREATE INDEX IF NOT EXISTS idx_docs_department ON documents(department);
 CREATE INDEX IF NOT EXISTS idx_docs_category ON documents(category);
