@@ -26,7 +26,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const UPLOAD_DIR = path.join(__dirname, 'uploads');
 const BACKUP_DIR = path.join(__dirname, 'backups');
-const DB_PATH = path.join(__dirname, 'chmsu_repository.sqlite');
+const DB_PATH = path.join(__dirname, '..', 'chmsu_repository.sqlite');
 
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 fs.mkdirSync(BACKUP_DIR, { recursive: true });
@@ -1253,5 +1253,5 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, () => {
   console.log(`🚀 CHMSU Digital Repository Express API Server running on http://localhost:${PORT}`);
-  console.log(`🗄️ Database: SQLite (server/chmsu_repository.sqlite)`);
+  console.log(`🗄️ Database: SQLite (chmsu_repository.sqlite)`);
 });

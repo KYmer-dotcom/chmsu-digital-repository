@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DB_PATH = path.join(__dirname, 'chmsu_repository.sqlite');
+const DB_PATH = path.join(__dirname, '..', 'chmsu_repository.sqlite');
 const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
 
 // Initialize SQLite database instance
